@@ -2,7 +2,7 @@
 //  zsign.hpp
 //  feather
 //
-//  Created by HAHALOSAH on 5/22/24.
+//  Mach-O dylib manipulation helpers retained for FeatherTS TweakHandler.
 //
 
 #ifndef zsign_hpp
@@ -26,16 +26,6 @@ bool ChangeDylibPath(NSString *filePath,
 
 bool ListDylibs(NSString *filePath, NSMutableArray *dylibPathsArray);
 bool UninstallDylibs(NSString *filePath, NSArray<NSString *> *dylibPathsArray);
-
-int zsign(NSString *app,
-		  NSString *prov,
-		  NSString *key,
-		  NSString *pass,
-		  NSString *bundleid,
-		  NSString *displayname,
-		  NSString *bundleversion,
-		  bool dontGenerateEmbeddedMobileProvision
-		  );
 
 #ifdef __cplusplus
 }
