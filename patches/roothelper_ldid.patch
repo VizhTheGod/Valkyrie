@@ -1,0 +1,44 @@
+--- TrollStore-2.1.1/RootHelper/main.m.orig	2026-12-03 03:50:04
++++ TrollStore-2.1.1/RootHelper/main.m	2026-12-03 03:50:12
+@@ -258,13 +258,23 @@
+ }
+ 
+ #else
++
++static NSString *helperBundleDir(void)
++{
++	NSString *execPath = getExecutablePath();
++	if (execPath.length > 0) {
++		return [execPath stringByDeletingLastPathComponent];
++	}
++	return trollStoreAppPath();
++}
+ 
+ void installLdid(NSString* ldidToCopyPath, NSString* ldidVersion)
+ {
+ 	if(![[NSFileManager defaultManager] fileExistsAtPath:ldidToCopyPath]) return;
+ 
+-	NSString* ldidPath = [trollStoreAppPath() stringByAppendingPathComponent:@"ldid"];
+-	NSString* ldidVersionPath = [trollStoreAppPath() stringByAppendingPathComponent:@"ldid.version"];
++	NSString* baseDir = helperBundleDir();
++	NSString* ldidPath = [baseDir stringByAppendingPathComponent:@"ldid"];
++	NSString* ldidVersionPath = [baseDir stringByAppendingPathComponent:@"ldid.version"];
+ 
+ 	if([[NSFileManager defaultManager] fileExistsAtPath:ldidPath])
+ 	{
+@@ -282,13 +292,13 @@
+ 
+ BOOL isLdidInstalled(void)
+ {
+-	NSString* ldidPath = [trollStoreAppPath() stringByAppendingPathComponent:@"ldid"];
++	NSString* ldidPath = [helperBundleDir() stringByAppendingPathComponent:@"ldid"];
+ 	return [[NSFileManager defaultManager] fileExistsAtPath:ldidPath];
+ }
+ 
+ NSString *getLdidPath(void)
+ {
+-	return [trollStoreAppPath() stringByAppendingPathComponent:@"ldid"];
++	return [helperBundleDir() stringByAppendingPathComponent:@"ldid"];
+ }
+ 
+ #endif
