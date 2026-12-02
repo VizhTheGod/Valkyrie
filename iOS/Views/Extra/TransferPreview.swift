@@ -294,7 +294,7 @@ struct TransferPreview: View {
 		let method: TSInstallMethod = (Preferences.trollStoreInstallMethod == 0) ? .installd : .custom
 
 		DispatchQueue.global(qos: .userInitiated).async {
-			let result = TrollStoreBridge.shared().installIPAAtPath(ipaURL.path, force: force, method: method)
+			let result = TrollStoreBridge.shared().installIPA(atPath: ipaURL.path, force: force, method: method)
 			DispatchQueue.main.async {
 				self.debugLog = result.combinedLog
 				Debug.shared.log(message: "TrollStore install exit=\(result.exitCode): \(result.errorMessage)")

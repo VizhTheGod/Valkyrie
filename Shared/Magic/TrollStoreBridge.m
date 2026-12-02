@@ -6,7 +6,14 @@
 //
 
 #import "TrollStoreBridge.h"
+#if __has_include("LSApplicationWorkspace.h")
 #import "LSApplicationWorkspace.h"
+#else
+@interface LSApplicationWorkspace : NSObject
++ (instancetype)defaultWorkspace;
+- (bool)openApplicationWithBundleID:(NSString *)bundleID;
+@end
+#endif
 #import <spawn.h>
 #import <sys/wait.h>
 #import <sys/stat.h>

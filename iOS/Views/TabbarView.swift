@@ -1,19 +1,17 @@
 //
-//  TabbarController.swift
-//  feather
-//
-//  Created by samara on 5/17/24.
-//  Copyright (c) 2024 Samara M (khcrysalis)
+//  TabbarView.swift
+//  FeatherTS
 //
 
 import SwiftUI
 
 struct TabbarView: View {
 	@State private var selectedTab: Tab = Tab(rawValue: UserDefaults.standard.string(forKey: "selectedTab") ?? "sources") ?? .sources
-	
+
 	enum Tab: String {
 		case sources
 		case library
+		case installed
 		case settings
 	}
 
@@ -21,6 +19,7 @@ struct TabbarView: View {
 		TabView(selection: $selectedTab) {
 			tab(for: .sources)
 			tab(for: .library)
+			tab(for: .installed)
 			tab(for: .settings)
 		}
 		.onChange(of: selectedTab) { newTab in
@@ -52,6 +51,11 @@ struct TabbarView: View {
 				.edgesIgnoringSafeArea(.all)
 				.tabItem { Label(String.localized("TAB_LIBRARY"), systemImage: "square.grid.2x2.fill") }
 				.tag(Tab.library)
+		case .installed:
+			NavigationViewController(InstalledAppsViewController.self, title: "Installed")
+				.edgesIgnoringSafeArea(.all)
+				.tabItem { Label("Installed", systemImage: "checkmark.seal.fill") }
+				.tag(Tab.installed)
 		case .settings:
 			NavigationViewController(SettingsViewController.self, title: String.localized("TAB_SETTINGS"))
 				.edgesIgnoringSafeArea(.all)
@@ -60,7 +64,6 @@ struct TabbarView: View {
 		}
 	}
 }
-
 
 struct NavigationViewController<Content: UIViewController>: UIViewControllerRepresentable {
 	let content: Content.Type
@@ -76,6 +79,6 @@ struct NavigationViewController<Content: UIViewController>: UIViewControllerRepr
 		viewController.navigationItem.title = title
 		return UINavigationController(rootViewController: viewController)
 	}
-	
+
 	func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
 }

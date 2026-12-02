@@ -309,8 +309,47 @@ extension SourceAppViewController {
 	
 	override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
 		let app = isFiltering ? filteredApps[indexPath.row] : apps[indexPath.row]
-		
-		let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+		let latestURL = app.versions?.first?.downloadURL ?? app.downloadURL
+		let sourceName = self.name ?? String.localized("UNKNOWN")
+
+		let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+			var actions: [UIMenuElement] = []
+
+			if let url = latestURL {
+				let directInstall = UIAction(
+					title: "Direct Install (TrollStore)",
+					image: UIImage(systemName: "bolt.circle.fill")
+				) { _ in
+					guard let self = self else { return }
+					self.startDownloadIfNeeded(
+						for: indexPath,
+						in: self.tableView,
+						downloadURL: url,
+						appUUID: app.bundleIdentifier,
+						appName: app.name,
+						sourceLocation: sourceName,
+						installDirectly: true
+					)
+				}
+				let downloadMod = UIAction(
+					title: "Download to Library (Mod)",
+					image: UIImage(systemName: "arrow.down.circle")
+				) { _ in
+					guard let self = self else { return }
+					self.startDownloadIfNeeded(
+						for: indexPath,
+						in: self.tableView,
+						downloadURL: url,
+						appUUID: app.bundleIdentifier,
+						appName: app.name,
+						sourceLocation: sourceName,
+						installDirectly: false
+					)
+				}
+				actions.append(directInstall)
+				actions.append(downloadMod)
+			}
+
 			let versionActions = app.versions?.map { version in
 				UIAction(
 					title: "\(version.version)",
@@ -335,7 +374,9 @@ extension SourceAppViewController {
 				?? app.versions?[0].downloadURL.absoluteString
 			}
 			
-			return UIMenu(title: "", children: [latestAction, versionsMenu])
+			actions.append(latestAction)
+			actions.append(versionsMenu)
+			return UIMenu(title: "", children: actions)
 		}
 		
 		return configuration

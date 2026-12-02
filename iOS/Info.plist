@@ -114,6 +114,11 @@
 		</dict>
 		<dict/>
 	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>TSRootBinaries</key>
 	<array>
 		<string>trollstorehelper</string>

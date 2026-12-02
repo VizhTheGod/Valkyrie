@@ -29,7 +29,14 @@ class AppDownload: NSObject {
 			return
 		}
 
-		let destinationUrl = folderUrl.appendingPathComponent(url.lastPathComponent)
+		let rawName = url.lastPathComponent
+		let fileName: String
+		if rawName.isEmpty || rawName == "/" {
+			fileName = "\(uuid).ipa"
+		} else {
+			fileName = rawName
+		}
+		let destinationUrl = folderUrl.appendingPathComponent(fileName)
 		let sessionConfig = URLSessionConfiguration.default
 		session = URLSession(configuration: sessionConfig, delegate: self, delegateQueue: nil)
 		downloadTask = session?.downloadTask(with: url)
@@ -153,13 +160,22 @@ class AppDownload: NSObject {
 				iconURL = "\(URL(string: iconPath)?.lastPathComponent ?? "")"
 			}
 
+			let appVersion = (infoDict["CFBundleShortVersionString"] as? String)
+				?? (infoDict["CFBundleVersion"] as? String)
+				?? "1.0"
+			let appName = (infoDict["CFBundleDisplayName"] as? String)
+				?? (infoDict["CFBundleName"] as? String)
+				?? URL(fileURLWithPath: bundlePath).deletingPathExtension().lastPathComponent
+			let appBundleId = (infoDict["CFBundleIdentifier"] as? String) ?? "unknown.bundle.id"
+			let appFolderName = URL(fileURLWithPath: bundlePath).lastPathComponent
+
 			CoreDataManager.shared.addToDownloadedApps(
-				version: (infoDict["CFBundleShortVersionString"] as? String)!,
-				name: (infoDict["CFBundleDisplayName"] as? String ?? infoDict["CFBundleName"] as? String)!,
-				bundleidentifier: (infoDict["CFBundleIdentifier"] as? String)!,
+				version: appVersion,
+				name: appName,
+				bundleidentifier: appBundleId,
 				iconURL: iconURL,
 				uuid: uuid,
-				appPath: "\(URL(string: bundlePath)?.lastPathComponent ?? "")", 
+				appPath: appFolderName,
 				sourceLocation: sourceLocation) {_ in
 			}
 
