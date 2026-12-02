@@ -17,8 +17,6 @@ class LibraryViewController: UITableViewController {
 	var filteredSignedApps: [SignedApps] = []
 	var filteredDownloadedApps: [DownloadedApps] = []
 	
-	var installer: Installer?
-	
 	public var searchController: UISearchController!
 	var popupVC: PopupViewController!
 	var loaderAlert: UIAlertController?
@@ -348,40 +346,6 @@ extension LibraryViewController {
 						}
 					}
 					
-					let button3 = PopupViewControllerButton(
-						title: String.localized("LIBRARY_VIEW_CONTROLLER_SIGN_ACTION_RESIGN", arguments: appName),
-						color: .quaternarySystemFill,
-						titleColor: .tintColor
-					)
-					button3.onTap = { [weak self] in
-						guard let self = self else { return }
-						self.popupVC.dismiss(animated: true) {
-							if let cert = CoreDataManager.shared.getCurrentCertificate() {
-								self.present(self.loaderAlert!, animated: true)
-								
-								resignApp(certificate: cert, appPath: filePath2!) { success in
-									if success {
-										CoreDataManager.shared.updateSignedApp(app: source as! SignedApps, newTimeToLive: (cert.certData?.expirationDate)!, newTeamName: (cert.certData?.name)!) { _ in
-											DispatchQueue.main.async {
-												self.loaderAlert?.dismiss(animated: true)
-												Debug.shared.log(message: "Done action??")
-												self.tableView.reloadRows(at: [indexPath], with: .left)
-											}
-										}
-									}
-								}
-							} else {
-								let alert = UIAlertController(
-									title: String.localized("APP_SIGNING_VIEW_CONTROLLER_NO_CERTS_ALERT_TITLE"),
-									message: String.localized("APP_SIGNING_VIEW_CONTROLLER_NO_CERTS_ALERT_DESCRIPTION"),
-									preferredStyle: .alert
-								)
-								alert.addAction(UIAlertAction(title: String.localized("LAME"), style: .default))
-								self.present(alert, animated: true)
-							}
-						}
-					}
-					
 					let button2 = PopupViewControllerButton(
 						title: String.localized("LIBRARY_VIEW_CONTROLLER_SIGN_ACTION_SHARE", arguments: appName),
 						color: .quaternarySystemFill,
@@ -389,13 +353,14 @@ extension LibraryViewController {
 					)
 					button2.onTap = { [weak self] in
 						guard let self = self else { return }
-						self.popupVC.dismiss(animated: true)
-						self.shareFile(meow: source!, filePath: filePath?.path ?? "")
+						self.popupVC.dismiss(animated: true) {
+							self.shareFile(meow: source!, filePath: filePath?.path ?? "")
+						}
 					}
 					
-					popupVC.configureButtons([button1, button4, button3, button2])
+					popupVC.configureButtons([button1, button4, button2])
 				}
-				let detent2: UISheetPresentationController.Detent = ._detent(withIdentifier: "Test2", constant: hasUpdate ? 150.0 : 270.0)
+				let detent2: UISheetPresentationController.Detent = ._detent(withIdentifier: "Test2", constant: hasUpdate ? 150.0 : 210.0)
 				if let presentationController = popupVC.presentationController as? UISheetPresentationController {
 					presentationController.detents = [
 						detent2,

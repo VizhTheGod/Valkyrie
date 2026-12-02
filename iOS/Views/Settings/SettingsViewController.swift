@@ -1,9 +1,6 @@
 //
 //  SettingsViewController.swift
-//  feather
-//
-//  Created by samara on 7/7/24.
-//  Copyright (c) 2024 Samara M (khcrysalis)
+//  FeatherTS
 //
 
 import UIKit
@@ -12,7 +9,7 @@ import SwiftUI
 
 class SettingsViewController: FRSTableViewController {
 	let aboutSection = [
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "Feather"),
+		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "FeatherTS"),
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SUBMIT_FEEDBACK"),
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_GITHUB")
 	]
@@ -22,11 +19,11 @@ class SettingsViewController: FRSTableViewController {
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APP_ICON")
 	]
 
-	let certificateSection = [
-		"Current Certificate",
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ADD_CERTIFICATES"),
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SIGN_OPTIONS"),
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SERVER_OPTIONS")
+	let trollStoreSection = [
+		"TrollStore Engine Status",
+		"Install Method",
+		"Refresh App Registrations",
+		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SIGN_OPTIONS")
 	]
 
 	let logsSection = [
@@ -34,45 +31,39 @@ class SettingsViewController: FRSTableViewController {
 	]
 
 	let foldersSection = [
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APPS_FOLDER"),
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_CERTS_FOLDER")
+		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APPS_FOLDER")
 	]
 
 	let resetSection = [
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET"),
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET_ALL")
 	]
-	
+
 	override func viewDidLoad() {
 		super.viewDidLoad()
-		
-		tableData = {
-			return [
-				aboutSection,
-				displaySection,
-				certificateSection,
-				logsSection,
-				foldersSection,
-				resetSection
-			]
-		}()
-		
-		
-		sectionTitles =
-		[
+
+		tableData = [
+			aboutSection,
+			displaySection,
+			trollStoreSection,
+			logsSection,
+			foldersSection,
+			resetSection
+		]
+
+		sectionTitles = [
 			"",
 			"",
+			"TrollStore",
 			"",
 			"",
-			"",
-			"",
-			"",
+			""
 		]
 		ensureTableDataHasSections()
 		seeIfDonateShouldAppear()
 		setupNavigation()
 	}
-	
+
 	fileprivate func seeIfDonateShouldAppear() {
 		if !Preferences.beta {
 			let donateSection = ["Donate"]
@@ -80,7 +71,7 @@ class SettingsViewController: FRSTableViewController {
 			sectionTitles.insert("", at: 0)
 		}
 	}
-	
+
 	override func viewWillAppear(_ animated: Bool) {
 		super.viewWillAppear(animated)
 		self.tableView.reloadData()
@@ -98,133 +89,155 @@ extension SettingsViewController {
 		} else if !Preferences.beta && section == 1 {
 			return String.localized("SETTINGS_VIEW_CONTROLLER_SECTION_FOOTER_ISSUES")
 		}
-		
+
 		switch section {
-		case sectionTitles.count - 1: return "Feather \(AppDelegate().logAppVersionInfo()) • iOS \(UIDevice.current.systemVersion)"
+		case sectionTitles.count - 1:
+			return "FeatherTS \(AppDelegate().logAppVersionInfo()) • iOS \(UIDevice.current.systemVersion)"
 		default:
 			return nil
 		}
 	}
-	
+
 	override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
 		let reuseIdentifier = "Cell"
 		var cell = UITableViewCell(style: .value1, reuseIdentifier: reuseIdentifier)
 		cell.accessoryType = .none
 		cell.selectionStyle = .none
-		
+
 		let cellText = tableData[indexPath.section][indexPath.row]
 		cell.textLabel?.text = cellText
-		
+
 		switch cellText {
 		case "Donate":
 			cell = DonationTableViewCell(style: .default, reuseIdentifier: "D")
 			cell.selectionStyle = .none
-			
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "Feather"):
+
+		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "FeatherTS"):
 			cell.setAccessoryIcon(with: "info.circle")
 			cell.selectionStyle = .default
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SUBMIT_FEEDBACK"), String.localized("SETTINGS_VIEW_CONTROLLER_CELL_GITHUB"):
+		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SUBMIT_FEEDBACK"),
+			 String.localized("SETTINGS_VIEW_CONTROLLER_CELL_GITHUB"):
 			cell.textLabel?.textColor = .tintColor
 			cell.setAccessoryIcon(with: "safari")
 			cell.selectionStyle = .default
-			
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_DISPLAY"):
 			cell.setAccessoryIcon(with: "paintbrush")
 			cell.selectionStyle = .default
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APP_ICON"):
 			cell.setAccessoryIcon(with: "app.dashed")
 			cell.selectionStyle = .default
-			
-		case "Current Certificate":
-			if let hasGotCert = CoreDataManager.shared.getCurrentCertificate() {
-				let cell = CertificateViewTableViewCell()
-				cell.configure(with: hasGotCert, isSelected: false)
-				cell.selectionStyle = .none
-				return cell
-			} else {
-				cell.textLabel?.text = String.localized("SETTINGS_VIEW_CONTROLLER_CELL_CURRENT_CERTIFICATE_NOSELECTED")
-				cell.textLabel?.textColor = .secondaryLabel
-				cell.selectionStyle = .none
-			}
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ADD_CERTIFICATES"):
-			cell.setAccessoryIcon(with: "plus")
+
+		case "TrollStore Engine Status":
+			let bridge = TrollStoreBridge.shared()
+			let helperOK = bridge.isRootHelperAvailable()
+			let ldidOK = bridge.isLdidInstalled()
+			cell.detailTextLabel?.text = (helperOK && ldidOK) ? "Ready" : (!helperOK ? "Missing Helper" : "Install ldid")
+			cell.detailTextLabel?.textColor = (helperOK && ldidOK) ? .systemGreen : .systemOrange
+			cell.setAccessoryIcon(with: (helperOK && ldidOK) ? "checkmark.shield.fill" : "exclamationmark.triangle.fill",
+								  tintColor: (helperOK && ldidOK) ? .systemGreen : .systemOrange)
 			cell.selectionStyle = .default
+
+		case "Install Method":
+			cell.detailTextLabel?.text = Preferences.trollStoreInstallMethod == 1 ? "Custom" : "installd"
+			cell.setAccessoryIcon(with: "arrow.triangle.2.circlepath")
+			cell.selectionStyle = .default
+
+		case "Refresh App Registrations":
+			cell.textLabel?.textColor = .tintColor
+			cell.setAccessoryIcon(with: "arrow.clockwise")
+			cell.selectionStyle = .default
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SIGN_OPTIONS"):
-			cell.setAccessoryIcon(with: "signature")
+			cell.setAccessoryIcon(with: "slider.horizontal.3")
 			cell.selectionStyle = .default
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SERVER_OPTIONS"):
-			cell.setAccessoryIcon(with: "server.rack")
-			cell.selectionStyle = .default
-			
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_VIEW_LOGS"):
 			cell.setAccessoryIcon(with: "newspaper")
 			cell.selectionStyle = .default
-			
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APPS_FOLDER"),
-			String.localized("SETTINGS_VIEW_CONTROLLER_CELL_CERTS_FOLDER"):
+
+		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APPS_FOLDER"):
 			cell.accessoryType = .disclosureIndicator
 			cell.textLabel?.textColor = .tintColor
 			cell.selectionStyle = .default
-			
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET"), 
-			String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET_ALL"):
+
+		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET"),
+			 String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET_ALL"):
 			cell.textLabel?.textColor = .tintColor
 			cell.accessoryType = .disclosureIndicator
 			cell.selectionStyle = .default
-			
+
 		default:
 			break
 		}
-		
+
 		return cell
 	}
 
 	override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
 		let itemTapped = tableData[indexPath.section][indexPath.row]
 		switch itemTapped {
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "Feather"):
+		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "FeatherTS"):
 			let l = AboutViewController()
 			navigationController?.pushViewController(l, animated: true)
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_GITHUB"):
-			guard let url = URL(string: "https://github.com/khcrysalis/Feather") else {
-				Debug.shared.log(message: "Invalid URL")
-				return
+			if let url = URL(string: "https://github.com/khcrysalis/Feather") {
+				UIApplication.shared.open(url, options: [:], completionHandler: nil)
 			}
-			UIApplication.shared.open(url, options: [:], completionHandler: nil)
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SUBMIT_FEEDBACK"):
-			guard let url = URL(string: "https://github.com/khcrysalis/Feather/issues") else {
-				Debug.shared.log(message: "Invalid URL")
-				return
+			if let url = URL(string: "https://github.com/khcrysalis/Feather/issues") {
+				UIApplication.shared.open(url, options: [:], completionHandler: nil)
 			}
-			UIApplication.shared.open(url, options: [:], completionHandler: nil)
-			
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_DISPLAY"):
 			let l = DisplayViewController()
 			navigationController?.pushViewController(l, animated: true)
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APP_ICON"):
 			let l = IconsListViewController()
 			navigationController?.pushViewController(l, animated: true)
-			
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ADD_CERTIFICATES"):
-			let l = CertificatesViewController()
-			navigationController?.pushViewController(l, animated: true)
+
+		case "TrollStore Engine Status":
+			TrollStoreBridge.shared().ensureLdidInstalled { [weak self] ok, msg in
+				let alert = UIAlertController(
+					title: ok ? "TrollStore Engine Ready" : "TrollStore Engine",
+					message: msg ?? (ok ? "trollstorehelper and ldid are available." : "Ensure FeatherTS was installed with TrollStore."),
+					preferredStyle: .alert
+				)
+				alert.addAction(UIAlertAction(title: String.localized("OK"), style: .default))
+				self?.present(alert, animated: true)
+				self?.tableView.reloadData()
+			}
+
+		case "Install Method":
+			Preferences.trollStoreInstallMethod = (Preferences.trollStoreInstallMethod == 1) ? 0 : 1
+			tableView.reloadRows(at: [indexPath], with: .automatic)
+
+		case "Refresh App Registrations":
+			DispatchQueue.global(qos: .userInitiated).async {
+				let res = TrollStoreBridge.shared().refreshAppRegistrations()
+				DispatchQueue.main.async {
+					let alert = UIAlertController(
+						title: res.isSuccess ? "Refreshed" : "Refresh Failed",
+						message: res.isSuccess ? "App registrations refreshed." : res.errorMessage,
+						preferredStyle: .alert
+					)
+					alert.addAction(UIAlertAction(title: String.localized("OK"), style: .default))
+					self.present(alert, animated: true)
+				}
+			}
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SIGN_OPTIONS"):
 			let signingDataWrapper = SigningDataWrapper(signingOptions: UserDefaults.standard.signingOptions)
 			let l = SigningsOptionViewController(signingDataWrapper: signingDataWrapper)
 			navigationController?.pushViewController(l, animated: true)
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SERVER_OPTIONS"):
-			let l = ServerOptionsViewController()
-			navigationController?.pushViewController(l, animated: true)
-			
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_VIEW_LOGS"):
 			let l = LogsViewController()
 			navigationController?.pushViewController(l, animated: true)
-			
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APPS_FOLDER"):
 			openDirectory(named: "Apps")
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_CERTS_FOLDER"):
-			openDirectory(named: "Certificates")
-			
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET"):
 			self.resetOptionsAction()
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_RESET_ALL"):
@@ -232,10 +245,9 @@ extension SettingsViewController {
 		default:
 			break
 		}
-		
+
 		tableView.deselectRow(at: indexPath, animated: true)
 	}
-	
 }
 
 extension UITableViewCell {
@@ -253,14 +265,11 @@ extension SettingsViewController {
 	fileprivate func openDirectory(named directoryName: String) {
 		let directoryURL = getDocumentsDirectory().appendingPathComponent(directoryName)
 		let path = directoryURL.absoluteString.replacingOccurrences(of: "file://", with: "shareddocuments://")
-		
-		UIApplication.shared.open(URL(string: path)!, options: [:]) { success in
-			if success {
-				Debug.shared.log(message: "File opened successfully.")
-			} else {
-				Debug.shared.log(message: "Failed to open file.")
+
+		if let url = URL(string: path) {
+			UIApplication.shared.open(url, options: [:]) { success in
+				Debug.shared.log(message: success ? "File opened successfully." : "Failed to open file.")
 			}
 		}
 	}
 }
-

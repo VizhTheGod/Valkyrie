@@ -1,9 +1,6 @@
 //
 //  DisplayViewController.swift
-//  nekofiles
-//
-//  Created by samara on 2/24/24.
-//  Copyright (c) 2024 Samara M (khcrysalis)
+//  FeatherTS
 //
 
 import UIKit
@@ -12,28 +9,26 @@ class DisplayViewController: FRSTableViewController {
 
 	let collectionData = ["Default", "Berry", "Mint", "Dr Pepper", "Cool Blue", "Fuchsia", "Purplish"]
 	let collectionDataColors = ["848ef9", "ff7a83", "a6e3a1", "711f25", "4161F1", "FF00FF", "D7B4F3"]
-	
+
 	override func viewDidLoad() {
 		super.viewDidLoad()
 		title = String.localized("SETTINGS_VIEW_CONTROLLER_CELL_DISPLAY")
-		
+
 		tableData = [
 			[String.localized("APP_SIGNING_INPUT_VIEW_CONTROLLER_SECTION_TITLE_APPEARENCE")],
 			["Collection View"],
-			[],
-			["Certificate Name"]
+			[]
 		]
-		
+
 		sectionTitles = [
 			"",
 			String.localized("DISPLAY_VIEW_CONTROLLER_SECTION_TITLE_TINT_COLOR"),
-			String.localized("DISPLAY_VIEW_CONTROLLER_SECTION_TITLE_STORE"),
-			String.localized("CERTIFICATES_VIEW_CONTROLLER_TITLE")
+			String.localized("DISPLAY_VIEW_CONTROLLER_SECTION_TITLE_STORE")
 		]
-		
+
 		self.tableView.register(CollectionTableViewCell.self, forCellReuseIdentifier: "CollectionCell")
 	}
-	
+
 	private func updateAppearance(with style: UIUserInterfaceStyle) {
 		view.window?.overrideUserInterfaceStyle = style
 		Preferences.preferredInterfaceStyle = style.rawValue
@@ -48,12 +43,12 @@ extension DisplayViewController {
 			return tableData[section].count
 		}
 	}
-	
+
 	override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
 		let reuseIdentifier = "Cell"
 		var cell = UITableViewCell(style: .default, reuseIdentifier: reuseIdentifier)
 		cell.selectionStyle = .none
-		
+
 		if indexPath.section == 2 {
 			cell = UITableViewCell(style: .subtitle, reuseIdentifier: reuseIdentifier)
 			switch indexPath.row {
@@ -74,14 +69,10 @@ extension DisplayViewController {
 			cell.textLabel?.numberOfLines = 0
 			cell.detailTextLabel?.numberOfLines = 0
 
-			if Preferences.appDescriptionAppearence == indexPath.row {
-				cell.accessoryType = .checkmark
-			} else {
-				cell.accessoryType = .none
-			}
+			cell.accessoryType = (Preferences.appDescriptionAppearence == indexPath.row) ? .checkmark : .none
 			return cell
 		}
-		
+
 		let cellText = tableData[indexPath.section][indexPath.row]
 		switch cellText {
 		case String.localized("APP_SIGNING_INPUT_VIEW_CONTROLLER_SECTION_TITLE_APPEARENCE"):
@@ -96,20 +87,13 @@ extension DisplayViewController {
 			cell.setData(collectionData: collectionData, colors: collectionDataColors)
 			cell.backgroundColor = .clear
 			return cell
-		case "Certificate Name":
-			let useTeamName = SwitchViewCell()
-			useTeamName.textLabel?.text = String.localized("DISPLAY_VIEW_CONTROLLER_CELL_TEAM_NAME")
-			useTeamName.switchControl.addTarget(self, action: #selector(certificateNameToggle(_:)), for: .valueChanged)
-			useTeamName.switchControl.isOn = Preferences.certificateTitleAppIDtoTeamID
-			useTeamName.selectionStyle = .none
-			return useTeamName
 		default:
 			break
 		}
-		
+
 		return cell
 	}
-	
+
 	override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
 		if indexPath.section == 2 {
 			let previousSelection = Preferences.appDescriptionAppearence
@@ -119,25 +103,9 @@ extension DisplayViewController {
 			tableView.reloadRows(at: [previousIndexPath, indexPath], with: .fade)
 		}
 	}
-	
-	override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-		switch section {
-		case 3:
-			return String.localized("DISPLAY_VIEW_CONTROLLER_CELL_TEAM_NAME_DESCRIPTION")
-		default:
-			return nil
-		}
-	}
-	
-	
+
 	@objc private func appearanceSegmentedControlChanged(_ sender: UISegmentedControl) {
 		let selectedStyle = UIUserInterfaceStyle.allCases[sender.selectedSegmentIndex]
 		updateAppearance(with: selectedStyle)
 	}
-	
-	@objc private func certificateNameToggle(_ sender: UISwitch) {
-		Preferences.certificateTitleAppIDtoTeamID = sender.isOn
-	}
-	
 }
-

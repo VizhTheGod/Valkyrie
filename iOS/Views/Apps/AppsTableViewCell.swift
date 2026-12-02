@@ -107,16 +107,9 @@ class AppsTableViewCell: UITableViewCell {
 		pillsStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
 		
 		if FileManager.default.fileExists(atPath: filePath.path) {
-			if let timeToLive: Date = getValue(forKey: "timeToLive", from: app) {
-				let currentDate = Date()
-				let calendar = Calendar.current
-				let components = calendar.dateComponents([.day], from: currentDate, to: timeToLive)
-				
-				let daysLeft = components.day ?? 0
-				let expirationText = daysLeft < 0 ? "Expired" : "\(daysLeft) days left"
-				
-				let p1 = PillView(text: expirationText, backgroundColor: daysLeft < 0 ? .systemRed : .systemGreen, iconName: daysLeft < 0 ? "xmark" : "timer")
-				pillsStackView.addArrangedSubview(p1)
+			if app.entity.name == "SignedApps" {
+				let tsPill = PillView(text: "TrollStore", backgroundColor: .systemGreen, iconName: "checkmark.seal.fill")
+				pillsStackView.addArrangedSubview(tsPill)
 			}
 			
 			if app.entity.name == "SignedApps",
@@ -127,9 +120,6 @@ class AppsTableViewCell: UITableViewCell {
 				let updateText = "\(currentVersion) → \(updateVersion)"
 				let updatePill = PillView(text: updateText, backgroundColor: .systemPurple, iconName: "arrow.up.circle")
 				pillsStackView.addArrangedSubview(updatePill)
-			} else if let name: String = getValue(forKey: "teamName", from: app) {
-				let p = PillView(text: name, backgroundColor: .systemGray, iconName: "person")
-				pillsStackView.addArrangedSubview(p)
 			}
 		} else {
 			let p = PillView(text: "File Has Been Deleted", backgroundColor: .systemRed, iconName: "trash")

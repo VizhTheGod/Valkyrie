@@ -31,10 +31,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
 
 		createSourcesDirectory()
         addDefaultRepos()
-		giveUserDefaultSSLCerts()
         imagePipline()
         setupLogFile()
         cleanTmp()
+        TrollStoreBridge.shared().ensureLdidInstalled { ok, msg in
+            Debug.shared.log(message: "TrollStore ldid check: \(ok) (\(msg ?? ""))", type: ok ? .info : .warning)
+        }
 
         window = UIWindow(frame: UIScreen.main.bounds)
 
@@ -53,11 +55,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
         }
 
         window?.makeKeyAndVisible()
-
-        let generatedString = AppDelegate.generateRandomString()
-        if Preferences.pPQCheckString.isEmpty {
-            Preferences.pPQCheckString = generatedString
-        }
 
         Debug.shared.log(message: "Version: \(UIDevice.current.systemVersion)")
         Debug.shared.log(message: "Name: \(UIDevice.current.name)")
@@ -124,7 +121,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
             if let config = url.absoluteString.range(of: "/source/") {
                 let fullPath = String(url.absoluteString[config.upperBound...])
 
-                if fullPath.starts(with: "https://") {
+                if fullPath.starts(with: "https://") || fullPath.starts(with: "http://") {
                     CoreDataManager.shared.getSourceData(urlString: fullPath) { error in
                         if let error {
                             Debug.shared.log(message: "SourcesViewController.sourcesAddButtonTapped: \(error)", type: .critical)
@@ -134,12 +131,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
                         }
                     }
                 } else {
-                    Debug.shared.log(message: "Invalid or non-HTTPS URL", type: .error)
+                    Debug.shared.log(message: "Invalid URL", type: .error)
                 }
             } else if let config = url.absoluteString.range(of: "/install/") {
                 let fullPath = String(url.absoluteString[config.upperBound...])
                 
-                if fullPath.starts(with: "https://") {
+                if fullPath.starts(with: "https://") || fullPath.starts(with: "http://") {
                     guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                           let rootViewController = scene.windows.first?.rootViewController else {
                         return false
@@ -153,7 +150,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
                         do {
                             let tempDirectory = FileManager.default.temporaryDirectory
                             let uuid = UUID().uuidString
-                            let destinationURL = tempDirectory.appendingPathComponent("\(uuid).ipa")
+                            let ext = fullPath.lowercased().hasSuffix(".tipa") ? "tipa" : "ipa"
+                            let destinationURL = tempDirectory.appendingPathComponent("\(uuid).\(ext)")
                             
                             // Download the file
                             if let data = try? Data(contentsOf: URL(string: fullPath)!) {
@@ -212,7 +210,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
             return true
         }
         // bwah
-        if url.pathExtension == "ipa" {
+        let ext = url.pathExtension.lowercased()
+        if ext == "ipa" || ext == "tipa" {
             guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                   let rootViewController = scene.windows.first?.rootViewController else {
                 return false
@@ -223,9 +222,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
             }
 
             DispatchQueue.global(qos: .background).async {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                 do {
                     let tempDirectory = FileManager.default.temporaryDirectory
-                    let destinationURL = tempDirectory.appendingPathComponent(url.lastPathComponent)
+                    let destinationURL = tempDirectory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
                     try FileManager.default.copyItem(at: url, to: destinationURL)
 
                     let dl = AppDownload()
@@ -235,12 +236,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
 
                     DispatchQueue.main.async {
                         self.loaderAlert.dismiss(animated: true)
-                        Debug.shared.log(message: "Moved IPA file to: \(destinationURL)")
+                        Debug.shared.log(message: "Imported .\(ext) file: \(destinationURL.lastPathComponent)")
                     }
                 } catch {
                     DispatchQueue.main.async {
                         self.loaderAlert.dismiss(animated: true)
-                        Debug.shared.log(message: "Failed to move IPA file: \(error)")
+                        Debug.shared.log(message: "Failed to import .\(ext) file: \(error)")
                     }
                 }
             }
@@ -279,29 +280,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
         }
     }
 	
-	fileprivate func giveUserDefaultSSLCerts() {
-		if !Preferences.gotSSLCerts {
-			getCertificates()
-			Preferences.gotSSLCerts = true
-		}
-	}
-
-    fileprivate static func generateRandomString(length: Int = 8) -> String {
-        let characters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-        return String((0 ..< length).map { _ in characters.randomElement()! })
-    }
-
     func createSourcesDirectory() {
         let fileManager = FileManager.default
         if let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
             let sourcesURL = documentsURL.appendingPathComponent("Apps")
-            let certsURL = documentsURL.appendingPathComponent("Certificates")
 
             if !fileManager.fileExists(atPath: sourcesURL.path) {
-                do { try! fileManager.createDirectory(at: sourcesURL, withIntermediateDirectories: true, attributes: nil) }
-            }
-            if !fileManager.fileExists(atPath: certsURL.path) {
-                do { try! fileManager.createDirectory(at: certsURL, withIntermediateDirectories: true, attributes: nil) }
+                try? fileManager.createDirectory(at: sourcesURL, withIntermediateDirectories: true, attributes: nil)
             }
         }
     }
