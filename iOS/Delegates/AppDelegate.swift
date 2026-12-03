@@ -146,7 +146,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                         rootViewController.present(self.loaderAlert, animated: true)
                     }
                     
-                    DispatchQueue.global(qos: .background).async {
+                    DispatchQueue.global(qos: .userInitiated).async {
                         do {
                             let tempDirectory = FileManager.default.temporaryDirectory
                             let uuid = UUID().uuidString
@@ -221,22 +221,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 rootViewController.present(self.loaderAlert, animated: true)
             }
 
-            DispatchQueue.global(qos: .background).async {
+            DispatchQueue.global(qos: .userInitiated).async {
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    let tempDirectory = FileManager.default.temporaryDirectory
-                    let destinationURL = tempDirectory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
-                    try FileManager.default.copyItem(at: url, to: destinationURL)
-
                     let dl = AppDownload()
                     let uuid = UUID().uuidString
 
-                    try handleIPAFile(destinationURL: destinationURL, uuid: uuid, dl: dl)
+                    try handleIPAFile(destinationURL: url, uuid: uuid, dl: dl, isOriginalExternalFile: true)
 
                     DispatchQueue.main.async {
                         self.loaderAlert.dismiss(animated: true)
-                        Debug.shared.log(message: "Imported .\(ext) file: \(destinationURL.lastPathComponent)")
+                        Debug.shared.log(message: "Imported .\(ext) file: \(url.lastPathComponent)")
                     }
                 } catch {
                     DispatchQueue.main.async {

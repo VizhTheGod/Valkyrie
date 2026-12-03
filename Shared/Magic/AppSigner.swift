@@ -20,7 +20,7 @@ func signInitialApp(
 	completion: @escaping (Result<(URL, NSManagedObject), Error>) -> Void
 ) {
 	UIApplication.shared.isIdleTimerDisabled = true
-	DispatchQueue(label: "FeatherTS.AppPrepare").async {
+	DispatchQueue(label: "FeatherTS.AppPrepare", qos: .userInitiated).async {
 		let fileManager = FileManager.default
 		let tmpDir = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		let tmpDirApp = tmpDir.appendingPathComponent(appPath.lastPathComponent)

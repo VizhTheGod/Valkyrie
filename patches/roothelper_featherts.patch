@@ -1,0 +1,173 @@
+--- TrollStore-2.1.1/RootHelper/main.m.orig	2026-12-03 03:50:04
++++ TrollStore-2.1.1/RootHelper/main.m	2026-12-03 10:48:19
+@@ -3,6 +3,9 @@
+ @import Foundation;
+ #import "uicache.h"
+ #import <sys/stat.h>
++#import <sys/clonefile.h>
++#import <fts.h>
++#import <unistd.h>
+ #import <dlfcn.h>
+ #import <spawn.h>
+ #import <objc/runtime.h>
+@@ -258,13 +261,23 @@
+ }
+ 
+ #else
++
++static NSString *helperBundleDir(void)
++{
++	NSString *execPath = getExecutablePath();
++	if (execPath.length > 0) {
++		return [execPath stringByDeletingLastPathComponent];
++	}
++	return trollStoreAppPath();
++}
+ 
+ void installLdid(NSString* ldidToCopyPath, NSString* ldidVersion)
+ {
+ 	if(![[NSFileManager defaultManager] fileExistsAtPath:ldidToCopyPath]) return;
+ 
+-	NSString* ldidPath = [trollStoreAppPath() stringByAppendingPathComponent:@"ldid"];
+-	NSString* ldidVersionPath = [trollStoreAppPath() stringByAppendingPathComponent:@"ldid.version"];
++	NSString* baseDir = helperBundleDir();
++	NSString* ldidPath = [baseDir stringByAppendingPathComponent:@"ldid"];
++	NSString* ldidVersionPath = [baseDir stringByAppendingPathComponent:@"ldid.version"];
+ 
+ 	if([[NSFileManager defaultManager] fileExistsAtPath:ldidPath])
+ 	{
+@@ -282,13 +295,13 @@
+ 
+ BOOL isLdidInstalled(void)
+ {
+-	NSString* ldidPath = [trollStoreAppPath() stringByAppendingPathComponent:@"ldid"];
++	NSString* ldidPath = [helperBundleDir() stringByAppendingPathComponent:@"ldid"];
+ 	return [[NSFileManager defaultManager] fileExistsAtPath:ldidPath];
+ }
+ 
+ NSString *getLdidPath(void)
+ {
+-	return [trollStoreAppPath() stringByAppendingPathComponent:@"ldid"];
++	return [helperBundleDir() stringByAppendingPathComponent:@"ldid"];
+ }
+ 
+ #endif
+@@ -1212,7 +1225,84 @@
+ 	int ret = installApp(tmpPackagePath, YES, force, NO, useInstalldMethod, skipUICache);
+ 	
+ 	[[NSFileManager defaultManager] removeItemAtPath:tmpPackagePath error:nil];
++
++	return ret;
++}
++
++static void chownTreeToMobile(NSString *rootPath)
++{
++	if (rootPath.length == 0) return;
++	char *paths[2] = { (char *)rootPath.fileSystemRepresentation, NULL };
++	FTS *fts = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
++	if (!fts) return;
++
++	FTSENT *ent = NULL;
++	while ((ent = fts_read(fts)) != NULL) {
++		if (ent->fts_info == FTS_DP || ent->fts_info == FTS_ERR || ent->fts_info == FTS_DNR) {
++			continue;
++		}
++		lchown(ent->fts_path, 501, 501);
++		if (ent->fts_info == FTS_D) {
++			chmod(ent->fts_path, (ent->fts_statp->st_mode & 0777) | 0755);
++		} else if (ent->fts_info == FTS_F) {
++			chmod(ent->fts_path, (ent->fts_statp->st_mode & 0777) | 0644);
++		}
++	}
++	fts_close(fts);
++}
++
++int extractArchiveForMobile(NSString *archivePath, NSString *destDir)
++{
++	NSFileManager *fm = [NSFileManager defaultManager];
++	if (![fm fileExistsAtPath:archivePath]) return 166;
++	if (![fm fileExistsAtPath:destDir]) {
++		if (![fm createDirectoryAtPath:destDir withIntermediateDirectories:YES attributes:nil error:nil]) {
++			return 168;
++		}
++	}
++
++	int extractRet = extract(archivePath, destDir);
++	if (extractRet != 0) {
++		return 168;
++	}
++
++	chownTreeToMobile(destDir);
++	return 0;
++}
++
++int installAppBundle(NSString *sourcePath, BOOL force, BOOL useInstalldMethod, BOOL skipUICache)
++{
++	cleanRestrictions();
++
++	NSFileManager *fm = [NSFileManager defaultManager];
++	BOOL isDir = NO;
++	if (![fm fileExistsAtPath:sourcePath isDirectory:&isDir] || !isDir) return 166;
++
++	NSString *appBundlePath = nil;
++	if ([sourcePath.pathExtension.lowercaseString isEqualToString:@"app"]) {
++		appBundlePath = sourcePath;
++	} else {
++		appBundlePath = findAppPathInBundlePath(sourcePath);
++	}
++	if (!appBundlePath) return 167;
++
++	NSString *tmpPackagePath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
++	NSString *tmpPayloadPath = [tmpPackagePath stringByAppendingPathComponent:@"Payload"];
++	if (![fm createDirectoryAtPath:tmpPayloadPath withIntermediateDirectories:YES attributes:nil error:nil]) {
++		return 1;
++	}
+ 
++	NSString *dstAppPath = [tmpPayloadPath stringByAppendingPathComponent:appBundlePath.lastPathComponent];
++	int cloneRet = clonefile(appBundlePath.fileSystemRepresentation, dstAppPath.fileSystemRepresentation, 0);
++	if (cloneRet != 0) {
++		if (![fm copyItemAtPath:appBundlePath toPath:dstAppPath error:nil]) {
++			[fm removeItemAtPath:tmpPackagePath error:nil];
++			return 178;
++		}
++	}
++
++	int ret = installApp(tmpPackagePath, YES, force, NO, useInstalldMethod, skipUICache);
++	[fm removeItemAtPath:tmpPackagePath error:nil];
+ 	return ret;
+ }
+ 
+@@ -1550,6 +1640,22 @@
+ 			NSString* ipaPath = args.lastObject;
+ 			ret = installIpa(ipaPath, force, useInstalldMethod, skipUICache);
+ 		}
++		else if([cmd isEqualToString:@"install-app"])
++		{
++			if(args.count < 2) return -3;
++			BOOL useInstalldMethod = [args containsObject:@"installd"];
++			BOOL force = [args containsObject:@"force"];
++			BOOL skipUICache = [args containsObject:@"skip-uicache"];
++			NSString* appPath = args.lastObject;
++			ret = installAppBundle(appPath, force, useInstalldMethod, skipUICache);
++		}
++		else if([cmd isEqualToString:@"extract"])
++		{
++			if(args.count < 3) return -3;
++			NSString* archivePath = args[1];
++			NSString* destDir = args[2];
++			ret = extractArchiveForMobile(archivePath, destDir);
++		}
+ 		else if([cmd isEqualToString:@"uninstall"])
+ 		{
+ 			if(args.count < 2) return -3;
+--- TrollStore-2.1.1/RootHelper/unarchive.m.orig	2026-12-03 10:47:38
++++ TrollStore-2.1.1/RootHelper/unarchive.m	2026-12-03 10:48:15
+@@ -45,7 +45,7 @@
+     ext = archive_write_disk_new();
+     archive_write_disk_set_options(ext, flags);
+     archive_write_disk_set_standard_lookup(ext);
+-    if ((r = archive_read_open_filename(a, fileToExtract.fileSystemRepresentation, 10240)))
++    if ((r = archive_read_open_filename(a, fileToExtract.fileSystemRepresentation, 262144)))
+         return 1;
+     for (;;)
+     {

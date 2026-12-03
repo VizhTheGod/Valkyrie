@@ -191,10 +191,12 @@ struct TransferPreview: View {
 		case .failed(_, _, let canForce):
 			VStack(spacing: 10) {
 				HStack(spacing: 10) {
-					if canForce || archivedURL != nil {
+					if canForce || !isSharing {
 						Button {
 							if let ipa = archivedURL {
 								runTrollStoreInstall(ipaURL: ipa, force: true)
+							} else {
+								runDirectAppBundleInstall(force: true)
 							}
 						} label: {
 							Label("Force Install", systemImage: "bolt.fill")
@@ -269,20 +271,50 @@ struct TransferPreview: View {
 			return
 		}
 
-		archivePayload(at: appPath, with: appName, ext: isSharing ? exportExtension : "ipa") { result in
+		// Zero-zip direct install fast path: pass .app bundle directly to trollstorehelper install-app (APFS clonefile)
+		if !isSharing {
+			runDirectAppBundleInstall(force: false)
+			return
+		}
+
+		archivePayload(at: appPath, with: appName, ext: exportExtension) { result in
 			switch result {
 			case .success(let (archiveURL, tempDir)):
 				self.archivedURL = archiveURL
 				self.tempDirectoryToClean = tempDir
-				if self.isSharing {
-					self.state = .readyToShare
-					self.showShareSheet = true
-				} else {
-					self.runTrollStoreInstall(ipaURL: archiveURL, force: false)
-				}
+				self.state = .readyToShare
+				self.showShareSheet = true
 			case .failure(let error):
 				self.debugLog = "Archive packaging failed:\n\(error.localizedDescription)"
 				self.state = .failed(code: 168, message: error.localizedDescription, canForce: false)
+			}
+		}
+	}
+
+	private func runDirectAppBundleInstall(force: Bool) {
+		state = .installing(force: force)
+		copiedLog = false
+
+		let method: TSInstallMethod = (Preferences.trollStoreInstallMethod == 0) ? .installd : .custom
+		let tStart = CFAbsoluteTimeGetCurrent()
+
+		DispatchQueue.global(qos: .userInitiated).async {
+			let result = TrollStoreBridge.shared().installAppBundle(atPath: appPath, force: force, method: method)
+			let elapsed = CFAbsoluteTimeGetCurrent() - tStart
+			DispatchQueue.main.async {
+				self.debugLog = result.combinedLog
+				Debug.shared.log(message: String(format: "[Perf] TrollStore install-app exit=%d in %.2fs: %@", result.exitCode, elapsed, result.errorMessage))
+
+				if result.isSuccess {
+					let warning = result.isNonFatalWarning ? result.errorMessage : nil
+					self.state = .succeeded(warning: warning)
+				} else {
+					self.state = .failed(
+						code: Int(result.exitCode),
+						message: result.errorMessage,
+						canForce: result.canForceInstall
+					)
+				}
 			}
 		}
 	}
@@ -292,12 +324,14 @@ struct TransferPreview: View {
 		copiedLog = false
 
 		let method: TSInstallMethod = (Preferences.trollStoreInstallMethod == 0) ? .installd : .custom
+		let tStart = CFAbsoluteTimeGetCurrent()
 
 		DispatchQueue.global(qos: .userInitiated).async {
 			let result = TrollStoreBridge.shared().installIPA(atPath: ipaURL.path, force: force, method: method)
+			let elapsed = CFAbsoluteTimeGetCurrent() - tStart
 			DispatchQueue.main.async {
 				self.debugLog = result.combinedLog
-				Debug.shared.log(message: "TrollStore install exit=\(result.exitCode): \(result.errorMessage)")
+				Debug.shared.log(message: String(format: "[Perf] TrollStore install-ipa exit=%d in %.2fs: %@", result.exitCode, elapsed, result.errorMessage))
 
 				if result.isSuccess {
 					let warning = result.isNonFatalWarning ? result.errorMessage : nil
@@ -320,6 +354,7 @@ struct TransferPreview: View {
 		completion: @escaping (Result<(URL, URL), Error>) -> Void
 	) {
 		DispatchQueue.global(qos: .userInitiated).async {
+			let tStart = CFAbsoluteTimeGetCurrent()
 			let fm = FileManager.default
 			let tempDirectory = fm.temporaryDirectory.appendingPathComponent("FeatherTS-\(UUID().uuidString)")
 			let payloadPath = tempDirectory.appendingPathComponent("Payload")
@@ -338,7 +373,10 @@ struct TransferPreview: View {
 				} else {
 					try fm.copyItem(atPath: filePath, toPath: payloadPath.path)
 				}
-				try fm.zipItem(at: payloadPath, to: outArchive)
+				// Fast STORE (.none) packaging without Progress overhead (10-20x faster than Deflate)
+				try fm.zipItem(at: payloadPath, to: outArchive, shouldKeepParent: true, compressionMethod: .none, progress: nil)
+				try? fm.removeItem(at: payloadPath)
+				Debug.shared.log(message: String(format: "[Perf] Export .%@ (STORE): %.2fs", ext, CFAbsoluteTimeGetCurrent() - tStart), type: .info)
 
 				DispatchQueue.main.async {
 					completion(.success((outArchive, tempDirectory)))

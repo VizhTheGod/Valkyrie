@@ -53,7 +53,7 @@ extension SourceAppViewController {
 			cell.appDownload = AppDownload()
 			cell.appDownload?.dldelegate = self
 		}
-		DispatchQueue(label: "DL").async {
+		DispatchQueue(label: "DL", qos: .userInitiated).async {
 			downloadTaskManager.addTask(uuid: appUUID, cell: cell, dl: cell.appDownload!)
 
 			cell.appDownload?.downloadFile(url: downloadURL, appuuid: appUUID) { [weak self] (uuid, filePath, error) in

@@ -90,7 +90,7 @@ extension LibraryViewController: UIDocumentPickerDelegate {
 	}
 
 	func presentDocumentPicker(fileExtension: [UTType]) {
-		let documentPicker = UIDocumentPickerViewController(forOpeningContentTypes: fileExtension, asCopy: true)
+		let documentPicker = UIDocumentPickerViewController(forOpeningContentTypes: fileExtension, asCopy: false)
 		documentPicker.delegate = self
 		documentPicker.allowsMultipleSelection = false
 		present(documentPicker, animated: true, completion: nil)
@@ -111,9 +111,12 @@ extension LibraryViewController: UIDocumentPickerDelegate {
 		let dl = AppDownload()
 		let uuid = UUID().uuidString
 
-		DispatchQueue.global(qos: .background).async {
+		DispatchQueue.global(qos: .userInitiated).async {
+			let accessed = selectedFileURL.startAccessingSecurityScopedResource()
+			defer { if accessed { selectedFileURL.stopAccessingSecurityScopedResource() } }
+
 			do {
-				try handleIPAFile(destinationURL: selectedFileURL, uuid: uuid, dl: dl)
+				try handleIPAFile(destinationURL: selectedFileURL, uuid: uuid, dl: dl, isOriginalExternalFile: true)
 
 				DispatchQueue.main.async {
 					self.loaderAlert?.dismiss(animated: true)
@@ -147,7 +150,7 @@ extension LibraryViewController {
 		if LibraryViewController.appDownload == nil {
 			LibraryViewController.appDownload = AppDownload()
 		}
-		DispatchQueue(label: "DL").async {
+		DispatchQueue(label: "DL", qos: .userInitiated).async {
 			LibraryViewController.appDownload?.downloadFile(url: downloadURL, appuuid: UUID().uuidString) { [weak self] (uuid, filePath, error) in
 				guard let self = self else { return }
 				if let error = error {

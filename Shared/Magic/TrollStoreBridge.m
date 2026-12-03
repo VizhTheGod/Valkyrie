@@ -383,6 +383,23 @@ static NSString * _Nullable ts_findIconPathInApp(NSString *appPath, NSDictionary
     return [self runHelperWithArguments:args notifyChange:YES];
 }
 
+- (TSBridgeResult *)installAppBundleAtPath:(NSString *)appPath
+                                     force:(BOOL)force
+                                    method:(TSInstallMethod)method {
+    NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObject:@"install-app"];
+    if (force) {
+        [args addObject:@"force"];
+    }
+    [args addObject:(method == TSInstallMethodCustom ? @"custom" : @"installd")];
+    [args addObject:appPath];
+    return [self runHelperWithArguments:args notifyChange:YES];
+}
+
+- (TSBridgeResult *)extractArchiveAtPath:(NSString *)archivePath
+                             toDirectory:(NSString *)destDir {
+    return [self runHelperWithArguments:@[@"extract", archivePath, destDir] notifyChange:NO];
+}
+
 - (TSBridgeResult *)uninstallAppWithBundleID:(NSString *)bundleId
                                 customMethod:(BOOL)customMethod {
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObject:@"uninstall"];

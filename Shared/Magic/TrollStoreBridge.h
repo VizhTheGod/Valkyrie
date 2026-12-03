@@ -60,6 +60,13 @@ typedef NS_ENUM(NSInteger, TSInstallMethod) {
                                force:(BOOL)force
                               method:(TSInstallMethod)method;
 
+- (TSBridgeResult *)installAppBundleAtPath:(NSString *)appPath
+                                     force:(BOOL)force
+                                    method:(TSInstallMethod)method;
+
+- (TSBridgeResult *)extractArchiveAtPath:(NSString *)archivePath
+                             toDirectory:(NSString *)destDir;
+
 - (TSBridgeResult *)uninstallAppWithBundleID:(NSString *)bundleId
                                 customMethod:(BOOL)customMethod;
 

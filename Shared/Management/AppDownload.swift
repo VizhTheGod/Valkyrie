@@ -85,9 +85,15 @@ class AppDownload: NSObject {
 		}
 	}
 	
-	func extractCompressedBundle(packageURL: String, completion: @escaping (String?, Error?) -> Void) {
+	func extractCompressedBundle(
+		packageURL: String,
+		destinationDirectory: URL? = nil,
+		removeArchiveAfterExtract: Bool = true,
+		completion: @escaping (String?, Error?) -> Void
+	) {
+		let tStart = CFAbsoluteTimeGetCurrent()
 		let fileURL = URL(fileURLWithPath: packageURL)
-		let destinationURL = fileURL.deletingLastPathComponent()
+		let destinationURL = destinationDirectory ?? fileURL.deletingLastPathComponent()
 		let fileManager = FileManager.default
 
 		if !fileManager.fileExists(atPath: fileURL.path) {
@@ -96,8 +102,33 @@ class AppDownload: NSObject {
 		}
 
 		do {
-			try fileManager.unzipItem(at: fileURL, to: destinationURL, progress: progress)
-			
+			if !fileManager.fileExists(atPath: destinationURL.path) {
+				try fileManager.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+			}
+
+			var usedNativeExtract = false
+			let bridge = TrollStoreBridge.shared()
+			if bridge.isRootHelperAvailable() {
+				let res = bridge.extractArchive(atPath: fileURL.path, toDirectory: destinationURL.path)
+				if res.exitCode == 0 {
+					usedNativeExtract = true
+				} else {
+					Debug.shared.log(message: "[Perf] Native libarchive extract failed (code \(res.exitCode)), falling back to ZIPFoundation", type: .warning)
+					let stalePayload = destinationURL.appendingPathComponent("Payload")
+					if fileManager.fileExists(atPath: stalePayload.path) {
+						try? fileManager.removeItem(at: stalePayload)
+					}
+				}
+			}
+
+			if !usedNativeExtract {
+				// Fast pure-Swift fallback: skip CRC32 & avoid child Progress overhead
+				try fileManager.unzipItem(at: fileURL, to: destinationURL, skipCRC32: true, progress: nil)
+			}
+
+			let extractElapsed = CFAbsoluteTimeGetCurrent() - tStart
+			Debug.shared.log(message: String(format: "[Perf] extract (%@): %.2fs", usedNativeExtract ? "libarchive" : "ZIPFoundation-fast", extractElapsed), type: .info)
+
 			if progress.isCancelled {
 				if fileManager.fileExists(atPath: destinationURL.path) {
 					try? fileManager.removeItem(at: destinationURL)
@@ -107,31 +138,33 @@ class AppDownload: NSObject {
 				return
 			}
 
-			try fileManager.removeItem(at: fileURL)
-			
+			if removeArchiveAfterExtract {
+				try? fileManager.removeItem(at: fileURL)
+			}
+
 			let payloadURL = destinationURL.appendingPathComponent("Payload")
 			let contents = try fileManager.contentsOfDirectory(at: payloadURL, includingPropertiesForKeys: nil, options: [])
-			
-			if let appDirectory = contents.first(where: { $0.pathExtension == "app" }) {
-				let sourceURL = appDirectory
-				let targetURL = destinationURL.appendingPathComponent(sourceURL.lastPathComponent)
-				try fileManager.moveItem(at: sourceURL, to: targetURL)
-				try fileManager.removeItem(at: destinationURL.appendingPathComponent("Payload"))
-				
+
+			if let appDirectory = contents.first(where: { $0.pathExtension.lowercased() == "app" }) {
+				let targetURL = destinationURL.appendingPathComponent(appDirectory.lastPathComponent)
+				if fileManager.fileExists(atPath: targetURL.path) {
+					try fileManager.removeItem(at: targetURL)
+				}
+				try fileManager.moveItem(at: appDirectory, to: targetURL)
+				try? fileManager.removeItem(at: payloadURL)
+
 				let codeSignatureDirectory = targetURL.appendingPathComponent("_CodeSignature")
 				if fileManager.fileExists(atPath: codeSignatureDirectory.path) {
-					try fileManager.removeItem(at: codeSignatureDirectory)
-					Debug.shared.log(message: "Removed _CodeSignature directory")
+					try? fileManager.removeItem(at: codeSignatureDirectory)
 				}
-				
-				
+
 				completion(targetURL.path, nil)
 			} else {
+				try? fileManager.removeItem(at: destinationURL)
 				completion(nil, NSError(domain: "", code: 0, userInfo: [NSLocalizedDescriptionKey: "No .app directory found in Payload"]))
 			}
-			
 		} catch {
-			Debug.shared.log(message: "\(error)")
+			Debug.shared.log(message: "\(error)", type: .error)
 			if fileManager.fileExists(atPath: destinationURL.path) {
 				try? fileManager.removeItem(at: destinationURL)
 			}
@@ -225,57 +258,112 @@ enum HandleIPAFileError: Error {
 	case additionFailed(String)
 }
 
-func handleIPAFile(destinationURL: URL, uuid: String, dl: AppDownload) throws {
+func handleIPAFile(
+	destinationURL: URL,
+	uuid: String,
+	dl: AppDownload,
+	isOriginalExternalFile: Bool = false
+) throws {
+	let tTotalStart = CFAbsoluteTimeGetCurrent()
 	let semaphore = DispatchSemaphore(value: 0)
-	
 	var functionError: Error? = nil
-	var newUrl: URL? = nil
-	var targetBundle: String? = nil
-	
-	DispatchQueue(label: "DL").async {
-		dl.importFile(url: destinationURL, uuid: uuid) { resultUrl, error in
-			if let error = error {
+
+	DispatchQueue(label: "DL", qos: .userInitiated).async {
+		guard let destFolder = dl.createUuidDirectory(uuid: uuid) else {
+			functionError = HandleIPAFileError.importFailed("Failed to create destination directory.")
+			semaphore.signal()
+			return
+		}
+
+		let fm = FileManager.default
+		var archiveToExtract = destinationURL
+		var tempCopyURL: URL? = nil
+		var removeAfter = !isOriginalExternalFile
+
+		// Zero-copy fast path: extract directly from source URL if readable or rootHelper is available
+		if isOriginalExternalFile && !fm.isReadableFile(atPath: destinationURL.path) && !TrollStoreBridge.shared().isRootHelperAvailable() {
+			let tCopyStart = CFAbsoluteTimeGetCurrent()
+			let staged = fm.temporaryDirectory.appendingPathComponent("import-\(uuid)-\(destinationURL.lastPathComponent)")
+			do {
+				try? fm.removeItem(at: staged)
+				try fm.copyItem(at: destinationURL, to: staged)
+				archiveToExtract = staged
+				tempCopyURL = staged
+				removeAfter = true
+				Debug.shared.log(message: String(format: "[Perf] stage copy: %.2fs", CFAbsoluteTimeGetCurrent() - tCopyStart), type: .info)
+			} catch {
 				functionError = HandleIPAFileError.importFailed(error.localizedDescription)
+				try? fm.removeItem(at: destFolder)
 				semaphore.signal()
 				return
 			}
-			
-			newUrl = resultUrl
-			
-			guard let validNewUrl = newUrl else {
-				functionError = HandleIPAFileError.importFailed("No URL returned from import.")
-				semaphore.signal()
-				return
-			}
-			
-			dl.extractCompressedBundle(packageURL: validNewUrl.path) { bundle, error in
+		} else {
+			Debug.shared.log(message: "[Perf] stage copy: 0.00s (direct zero-copy)", type: .info)
+		}
+
+		let finishWithBundle: (String) -> Void = { validTargetBundle in
+			let tAddStart = CFAbsoluteTimeGetCurrent()
+			dl.addToApps(bundlePath: validTargetBundle, uuid: uuid, sourceLocation: "Imported") { error in
 				if let error = error {
-					functionError = HandleIPAFileError.extractionFailed(error.localizedDescription)
-					semaphore.signal()
-					return
+					functionError = HandleIPAFileError.additionFailed(error.localizedDescription)
 				}
-				
-				targetBundle = bundle
-				
-				guard let validTargetBundle = targetBundle else {
-					functionError = HandleIPAFileError.extractionFailed("No bundle returned from extraction.")
-					semaphore.signal()
-					return
-				}
-				
-				dl.addToApps(bundlePath: validTargetBundle, uuid: uuid, sourceLocation: "Imported") { error in
-					if let error = error {
-						functionError = HandleIPAFileError.additionFailed(error.localizedDescription)
-					}
-					
-					semaphore.signal()
-				}
+				let addElapsed = CFAbsoluteTimeGetCurrent() - tAddStart
+				let totalElapsed = CFAbsoluteTimeGetCurrent() - tTotalStart
+				Debug.shared.log(message: String(format: "[Perf] addToApps: %.2fs | Import total: %.2fs", addElapsed, totalElapsed), type: .info)
+				if let tmp = tempCopyURL { try? fm.removeItem(at: tmp) }
+				semaphore.signal()
 			}
 		}
+
+		dl.extractCompressedBundle(
+			packageURL: archiveToExtract.path,
+			destinationDirectory: destFolder,
+			removeArchiveAfterExtract: removeAfter
+		) { bundle, error in
+			if let validTargetBundle = bundle, error == nil {
+				finishWithBundle(validTargetBundle)
+				return
+			}
+
+			// Fallback if external file-provider URL could not be read directly: copy once to temp and retry
+			if isOriginalExternalFile && tempCopyURL == nil {
+				let tCopyStart = CFAbsoluteTimeGetCurrent()
+				let staged = fm.temporaryDirectory.appendingPathComponent("import-\(uuid)-\(destinationURL.lastPathComponent)")
+				do {
+					try? fm.removeItem(at: staged)
+					try fm.copyItem(at: destinationURL, to: staged)
+					tempCopyURL = staged
+					Debug.shared.log(message: String(format: "[Perf] fallback copy: %.2fs", CFAbsoluteTimeGetCurrent() - tCopyStart), type: .info)
+					dl.extractCompressedBundle(
+						packageURL: staged.path,
+						destinationDirectory: destFolder,
+						removeArchiveAfterExtract: true
+					) { retryBundle, retryError in
+						if let validBundle = retryBundle, retryError == nil {
+							finishWithBundle(validBundle)
+						} else {
+							functionError = HandleIPAFileError.extractionFailed((retryError ?? error)?.localizedDescription ?? "Extraction failed.")
+							try? fm.removeItem(at: staged)
+							semaphore.signal()
+						}
+					}
+					return
+				} catch {
+					functionError = HandleIPAFileError.importFailed(error.localizedDescription)
+					try? fm.removeItem(at: staged)
+					semaphore.signal()
+					return
+				}
+			}
+
+			functionError = HandleIPAFileError.extractionFailed(error?.localizedDescription ?? "Extraction failed.")
+			if let tmp = tempCopyURL { try? fm.removeItem(at: tmp) }
+			semaphore.signal()
+		}
 	}
-	
+
 	semaphore.wait()
-	
+
 	if let error = functionError {
 		DispatchQueue.main.async {
 			Debug.shared.log(message: error.localizedDescription, type: .error)
