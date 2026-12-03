@@ -25,21 +25,18 @@
   - `plutil -lint`: `project.pbxproj`, `iOS/Info.plist`, `iOS/entitlements.plist` — **ALL OK**.
   - `orphan symbol scan`: **0** tham chiếu mồ côi tới `Vapor`, `NIOSSL`, `Installer`, `Certificates`, `ServerOptions`, `certAlert`, `resignApp`, `signAppWithZSign`.
   - `pbxproj & disk sync`: **100% đồng bộ**.
-- **`xcodebuild` (build `.tipa` cuối)**: Bị chặn duy nhất bởi **chưa accept license Xcode** (`You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license'`), cần mật khẩu `sudo` của người dùng nên không chạy tự động được.
+- **`xcodebuild` + `make package && make verify`**: **PASS** (`0 errors`, 44.4s) — Đã xuất và kiểm tra thành công **`packages/FeatherTS.tipa` (8.0 MB)**:
+  - `Payload/feather.app/feather` (`Mach-O 64-bit arm64`, ký CoreTrust `fastPathSign`, 16 entitlements chuẩn TrollStore GUI app).
+  - `Payload/feather.app/trollstorehelper` (`Mach-O 64-bit arm64`, ký CoreTrust `fastPathSign`, 21 entitlements RootHelper).
+  - `Payload/feather.app/ldid` (`Mach-O 64-bit arm64`).
+  - `Payload/feather.app/Info.plist`: `MinimumOSVersion = 15.0`, `TSRootBinaries = ["trollstorehelper", "ldid"]`, đăng ký `.tipa` + `.ipa`, ATS mở cho `http://` & `https://`.
 
 ---
 
-## 3. Việc duy nhất bạn cần làm vào sáng mai (Copy & chạy)
+## 3. Cài đặt & Rebuild khi cần
 
-Mở Terminal và chạy 1 dòng lệnh sau để đồng ý license Xcode, chọn Xcode active, build & verify ra `FeatherTS/packages/FeatherTS.tipa`:
-
+- **Cài đặt lên iPhone (iOS 15.0+ có TrollStore)**: AirDrop / gửi file `FeatherTS/packages/FeatherTS.tipa` sang máy và mở bằng TrollStore để cài đặt.
+- **Rebuild bất kỳ lúc nào**:
 ```bash
-sudo xcodebuild -license accept && \
-sudo xcode-select -s /Applications/Xcode.app/Contents/Developer && \
-cd "/Volumes/HDD1TB/Feather x Trollstore/FeatherTS" && \
-make package && make verify
+cd "/Volumes/HDD1TB/Feather x Trollstore/FeatherTS" && make package && make verify
 ```
-
-> File thành phẩm sẽ nằm tại: `FeatherTS/packages/FeatherTS.tipa` (cài trực tiếp qua TrollStore trên iPhone iOS 15.0+).
-> Nếu cần xem log build gọn trong trường hợp có lỗi phát sinh từ Xcode 27 / SPM, chạy:
-> `python3 ../scripts/build_check.py --make --dir . --extra package`

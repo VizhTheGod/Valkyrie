@@ -12,10 +12,9 @@ import Foundation
 import Nuke
 import SwiftUI
 import UIKit
-import UIOnboarding
 
 var downloadTaskManager = DownloadTaskManager.shared
-class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControllerDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate {
     static let isSideloaded = Bundle.main.bundleIdentifier != "kh.crysalis.feather"
     var window: UIWindow?
     var loaderAlert = presentLoader()
@@ -41,9 +40,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
         window = UIWindow(frame: UIScreen.main.bounds)
 
         if Preferences.isOnboardingActive {
-            let onboardingController: UIOnboardingViewController = .init(withConfiguration: .setUp())
-            onboardingController.delegate = self
-            window?.rootViewController = onboardingController
+            let onboardingView = FeatherTSOnboardingView { [weak self] in
+                self?.finishOnboarding()
+            }
+            window?.rootViewController = UIHostingController(rootView: onboardingView)
         } else {
             let tabBarController = UIHostingController(rootView: TabbarView())
             window?.rootViewController = tabBarController
@@ -252,7 +252,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
         return false
     }
 
-    func didFinishOnboarding(onboardingViewController _: UIOnboardingViewController) {
+    func finishOnboarding() {
         Preferences.isOnboardingActive = false
 
         let tabBarController = UIHostingController(rootView: TabbarView())
@@ -350,57 +350,84 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UIOnboardingViewControlle
     }
 }
 
-extension UIOnboardingViewConfiguration {
-    static func setUp() -> Self {
-        let welcomeToLine = NSMutableAttributedString(string: String.localized("ONBOARDING_WELCOMETITLE_1"))
-        let featherLine = NSMutableAttributedString(string: "Feather", attributes: [
-            .foregroundColor: UIColor.tintColor,
-        ])
+struct FeatherTSOnboardingView: View {
+    let onContinue: () -> Void
 
-        let featureStyle = UIOnboardingFeatureStyle(
-            titleFontName: "",
-            titleFontSize: 17,
-            descriptionFontName: "",
-            descriptionFontSize: 16,
-            spacing: 0.8
-        )
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer()
 
-        let onboardingFeatures: [UIOnboardingFeature] = [
-            .init(
-                icon: UIImage(systemName: "arrow.down.app.fill")!,
-                iconTint: .label,
-                title: String.localized("ONBOARDING_CELL_1_TITLE"),
-                description: String.localized("ONBOARDING_CELL_1_DESCRIPTION")
-            ),
-            .init(
-                icon: UIImage(systemName: "sparkles.square.filled.on.square")!,
-                iconTint: .tintColor,
-                title: String.localized("ONBOARDING_CELL_2_TITLE"),
-                description: String.localized("ONBOARDING_CELL_2_DESCRIPTION")
-            ),
-            .init(
-                icon: UIImage(systemName: "sparkles")!,
-                iconTint: .systemYellow,
-                title: String.localized("ONBOARDING_CELL_3_TITLE"),
-                description: String.localized("ONBOARDING_CELL_3_DESCRIPTION")
-            ),
-        ]
+            VStack(spacing: 12) {
+                if let icon = UIImage(named: "AppIcon60x60") {
+                    Image(uiImage: icon)
+                        .resizable()
+                        .frame(width: 76, height: 76)
+                        .cornerRadius(18)
+                } else {
+                    Image(systemName: "checkmark.seal.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 64, height: 64)
+                        .foregroundColor(.accentColor)
+                }
 
-        let text = UIOnboardingTextViewConfiguration(
-            text: String.localized("ONBOARDING_FOOTER"),
-            linkTitle: String.localized("ONBOARDING_FOOTER_LINK"),
-            link: "https://github.com/khcrysalis/feather?tab=readme-ov-file#features",
-            tint: .tintColor
-        )
+                Text(String.localized("ONBOARDING_WELCOMETITLE_1"))
+                    .font(.title2.bold())
+                Text("FeatherTS")
+                    .font(.largeTitle.bold())
+                    .foregroundColor(.accentColor)
+            }
 
-        return .init(
-            appIcon: .init(named: "AppIcon60x60")!,
-            firstTitleLine: welcomeToLine,
-            secondTitleLine: featherLine,
-            features: onboardingFeatures,
-            featureStyle: featureStyle,
-            textViewConfiguration: text,
-            buttonConfiguration: .init(title: String.localized("ONBOARDING_CONTINUE_BUTTON"), backgroundColor: .tintColor)
-        )
+            VStack(alignment: .leading, spacing: 18) {
+                featureRow(
+                    icon: "arrow.down.app.fill",
+                    color: .primary,
+                    title: String.localized("ONBOARDING_CELL_1_TITLE"),
+                    subtitle: String.localized("ONBOARDING_CELL_1_DESCRIPTION")
+                )
+                featureRow(
+                    icon: "sparkles.square.filled.on.square",
+                    color: .accentColor,
+                    title: String.localized("ONBOARDING_CELL_2_TITLE"),
+                    subtitle: String.localized("ONBOARDING_CELL_2_DESCRIPTION")
+                )
+                featureRow(
+                    icon: "checkmark.seal.fill",
+                    color: .green,
+                    title: "Standalone TrollStore Engine",
+                    subtitle: "Install .ipa & .tipa directly with embedded CoreTrust & RootHelper — no certificates needed."
+                )
+            }
+            .padding(.horizontal, 24)
+
+            Spacer()
+
+            Button(action: onContinue) {
+                Text(String.localized("ONBOARDING_CONTINUE_BUTTON"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Color.accentColor)
+                    .foregroundColor(.white)
+                    .cornerRadius(14)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 28)
+        }
+    }
+
+    private func featureRow(icon: String, color: Color, title: String, subtitle: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundColor(color)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+        }
     }
 }
