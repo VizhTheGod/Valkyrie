@@ -67,6 +67,11 @@ typedef NS_ENUM(NSInteger, TSInstallMethod) {
 - (TSBridgeResult *)extractArchiveAtPath:(NSString *)archivePath
                              toDirectory:(NSString *)destDir;
 
+- (nullable NSDictionary<NSString *, id> *)dumpEntitlementsFromBinaryAtPath:(NSString *)binaryPath;
+
+- (TSBridgeResult *)presignBinaryAtPath:(NSString *)binaryPath
+              withEntitlementsPlistPath:(NSString *)plistPath;
+
 - (TSBridgeResult *)uninstallAppWithBundleID:(NSString *)bundleId
                                 customMethod:(BOOL)customMethod;
 

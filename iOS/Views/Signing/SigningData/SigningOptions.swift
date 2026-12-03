@@ -17,6 +17,17 @@ struct MainSigningOptions {
 
 	let forceMinimumVersionString = ["Automatic", "15.0", "14.0", "13.0"]
 	let forceLightDarkAppearenceString = ["Automatic", "Light", "Dark"]
+
+	// TrollStore Entitlements Editor (per-app overrides; off by default)
+	var enableJITEntitlement: Bool = false
+	var disableSandboxEntitlement: Bool = false
+	var customEntitlementsPlist: String = ""
+
+	var hasCustomTrollStoreEntitlements: Bool {
+		return enableJITEntitlement
+			|| disableSandboxEntitlement
+			|| !customEntitlementsPlist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+	}
 }
 
 struct SigningOptions: Codable {

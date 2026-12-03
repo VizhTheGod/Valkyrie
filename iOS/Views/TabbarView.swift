@@ -1,6 +1,6 @@
 //
 //  TabbarView.swift
-//  FeatherTS
+//  Valkyrie
 //
 
 import SwiftUI
@@ -12,6 +12,7 @@ struct TabbarView: View {
 		case sources
 		case library
 		case installed
+		case browse
 		case settings
 	}
 
@@ -20,6 +21,7 @@ struct TabbarView: View {
 			tab(for: .sources)
 			tab(for: .library)
 			tab(for: .installed)
+			tab(for: .browse)
 			tab(for: .settings)
 		}
 		.onChange(of: selectedTab) { newTab in
@@ -56,6 +58,11 @@ struct TabbarView: View {
 				.edgesIgnoringSafeArea(.all)
 				.tabItem { Label("Installed", systemImage: "checkmark.seal.fill") }
 				.tag(Tab.installed)
+		case .browse:
+			NavigationViewController(BrowseViewController.self, title: "Browse")
+				.edgesIgnoringSafeArea(.all)
+				.tabItem { Label("Browse", systemImage: "safari.fill") }
+				.tag(Tab.browse)
 		case .settings:
 			NavigationViewController(SettingsViewController.self, title: String.localized("TAB_SETTINGS"))
 				.edgesIgnoringSafeArea(.all)

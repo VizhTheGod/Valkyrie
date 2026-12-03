@@ -80,6 +80,11 @@ func signInitialApp(
 			// Strip TSPreAppliedExploitType recursively so trollstorehelper always re-signs modified apps
 			stripPreAppliedExploitMarker(in: tmpDirApp)
 
+			// Apply TrollStore Entitlements overrides if user enabled any
+			if mainOptions.mainOptions.hasCustomTrollStoreEntitlements {
+				try applyTrollStoreEntitlements(main: mainOptions, app: tmpDirApp)
+			}
+
 			let signedUUID = UUID().uuidString
 			let signedRoot = getDocumentsDirectory().appendingPathComponent("Apps/Signed")
 			try fileManager.createDirectory(at: signedRoot, withIntermediateDirectories: true)
@@ -411,4 +416,75 @@ func updateLocalizedInfoPlist(in appDirectory: URL, newDisplayName: String) {
 	} catch {
 		Debug.shared.log(message: "Unable to update localized InfoPlist.strings: \(error)", type: .debug)
 	}
+}
+
+/// Dumps original entitlements from the main executable using bundled ldid, merges user-chosen
+/// TrollStore entitlement overrides (JIT, no-sandbox, custom .plist), and ad-hoc pre-signs
+/// the main executable so trollstorehelper preserves them during CoreTrust signing.
+func applyTrollStoreEntitlements(main: SigningMainDataWrapper, app: URL) throws {
+	let opts = main.mainOptions
+	guard opts.hasCustomTrollStoreEntitlements else { return }
+
+	guard let mainExecutable = try TweakHandler.findExecutable(at: app) else {
+		throw NSError(
+			domain: "ValkyrieEntitlementsError",
+			code: 174,
+			userInfo: [NSLocalizedDescriptionKey: "Could not locate app main executable to apply TrollStore entitlements."]
+		)
+	}
+
+	let bridge = TrollStoreBridge.shared()
+	guard bridge.isLdidInstalled() else {
+		throw NSError(
+			domain: "ValkyrieEntitlementsError",
+			code: 173,
+			userInfo: [NSLocalizedDescriptionKey: "Bundled ldid is missing; cannot merge TrollStore entitlements."]
+		)
+	}
+
+	var merged: [String: Any] = [:]
+	if let existing = bridge.dumpEntitlementsFromBinary(atPath: mainExecutable.path) {
+		for (k, v) in existing {
+			merged[k] = v
+		}
+	}
+
+	// Merge custom XML plist first so explicit toggles take precedence if overlapping
+	let customRaw = opts.customEntitlementsPlist.trimmingCharacters(in: .whitespacesAndNewlines)
+	if !customRaw.isEmpty {
+		guard let data = customRaw.data(using: .utf8),
+			  let parsed = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+			throw NSError(
+				domain: "ValkyrieEntitlementsError",
+				code: 176,
+				userInfo: [NSLocalizedDescriptionKey: "Custom entitlements plist is not valid XML property list dictionary."]
+			)
+		}
+		for (k, v) in parsed {
+			merged[k] = v
+		}
+	}
+
+	if opts.enableJITEntitlement {
+		merged["get-task-allow"] = true
+	}
+	if opts.disableSandboxEntitlement {
+		merged["com.apple.private.security.no-sandbox"] = true
+	}
+
+	let plistData = try PropertyListSerialization.data(fromPropertyList: merged, format: .xml, options: 0)
+	let tmpPlist = FileManager.default.temporaryDirectory.appendingPathComponent("valkyrie-ent-\(UUID().uuidString).plist")
+	defer { try? FileManager.default.removeItem(at: tmpPlist) }
+	try plistData.write(to: tmpPlist, options: .atomic)
+
+	let res = bridge.presignBinary(atPath: mainExecutable.path, withEntitlementsPlistPath: tmpPlist.path)
+	if res.exitCode != 0 {
+		throw NSError(
+			domain: "ValkyrieEntitlementsError",
+			code: Int(res.exitCode),
+			userInfo: [NSLocalizedDescriptionKey: "Failed to pre-sign binary with custom entitlements: \(res.errorMessage)"]
+		)
+	}
+
+	Debug.shared.log(message: "Applied merged TrollStore entitlements (\(merged.count) keys) to \(mainExecutable.lastPathComponent)", type: .success)
 }

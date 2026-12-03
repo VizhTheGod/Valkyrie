@@ -400,6 +400,145 @@ static NSString * _Nullable ts_findIconPathInApp(NSString *appPath, NSDictionary
     return [self runHelperWithArguments:@[@"extract", archivePath, destDir] notifyChange:NO];
 }
 
+- (int)spawnBinaryAtPath:(NSString *)binaryPath
+               arguments:(NSArray<NSString *> *)arguments
+                  asRoot:(BOOL)asRoot
+                  stdOut:(NSString * _Nullable * _Nullable)stdOut
+                  stdErr:(NSString * _Nullable * _Nullable)stdErr {
+    if (![[NSFileManager defaultManager] fileExistsAtPath:binaryPath]) {
+        if (stdErr) {
+            *stdErr = [NSString stringWithFormat:@"Binary not found at %@", binaryPath];
+        }
+        return -200;
+    }
+
+    NSMutableArray<NSString *> *argsM = [NSMutableArray arrayWithObject:binaryPath];
+    if (arguments.count > 0) {
+        [argsM addObjectsFromArray:arguments];
+    }
+
+    NSUInteger argCount = argsM.count;
+    char **argsC = (char **)calloc(argCount + 1, sizeof(char *));
+    if (!argsC) return -200;
+    for (NSUInteger i = 0; i < argCount; i++) {
+        argsC[i] = strdup(argsM[i].UTF8String ?: "");
+    }
+    argsC[argCount] = NULL;
+
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    if (asRoot) {
+        posix_spawnattr_set_persona_np(&attr, 99, POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE);
+        posix_spawnattr_set_persona_uid_np(&attr, 0);
+        posix_spawnattr_set_persona_gid_np(&attr, 0);
+    }
+
+    posix_spawn_file_actions_t action;
+    posix_spawn_file_actions_init(&action);
+
+    int outPipe[2] = { -1, -1 };
+    int errPipe[2] = { -1, -1 };
+
+    if (stdOut && pipe(outPipe) == 0) {
+        posix_spawn_file_actions_adddup2(&action, outPipe[1], STDOUT_FILENO);
+        posix_spawn_file_actions_addclose(&action, outPipe[0]);
+        posix_spawn_file_actions_addclose(&action, outPipe[1]);
+    }
+    if (stdErr && pipe(errPipe) == 0) {
+        posix_spawn_file_actions_adddup2(&action, errPipe[1], STDERR_FILENO);
+        posix_spawn_file_actions_addclose(&action, errPipe[0]);
+        posix_spawn_file_actions_addclose(&action, errPipe[1]);
+    }
+
+    pid_t pid = 0;
+    int spawnError = posix_spawn(&pid, binaryPath.fileSystemRepresentation, &action, &attr, (char *const *)argsC, NULL);
+
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&action);
+    for (NSUInteger i = 0; i < argCount; i++) {
+        free(argsC[i]);
+    }
+    free(argsC);
+
+    if (outPipe[1] >= 0) close(outPipe[1]);
+    if (errPipe[1] >= 0) close(errPipe[1]);
+
+    if (spawnError != 0) {
+        if (outPipe[0] >= 0) close(outPipe[0]);
+        if (errPipe[0] >= 0) close(errPipe[0]);
+        if (stdErr) {
+            *stdErr = [NSString stringWithFormat:@"posix_spawn failed: %d (%s)", spawnError, strerror(spawnError)];
+        }
+        return spawnError;
+    }
+
+    dispatch_group_t group = dispatch_group_create();
+    __block NSString *capturedOut = @"";
+    __block NSString *capturedErr = @"";
+
+    if (outPipe[0] >= 0) {
+        int fd = outPipe[0];
+        dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            capturedOut = ts_readAllFromFD(fd);
+            close(fd);
+        });
+    }
+    if (errPipe[0] >= 0) {
+        int fd = errPipe[0];
+        dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            capturedErr = ts_readAllFromFD(fd);
+            close(fd);
+        });
+    }
+
+    int status = 0;
+    pid_t waited = -1;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited == -1 && errno == EINTR);
+
+    dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+
+    if (stdOut) *stdOut = capturedOut ?: @"";
+    if (stdErr) *stdErr = capturedErr ?: @"";
+
+    if (waited == -1) return -222;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return -200;
+}
+
+- (nullable NSDictionary<NSString *, id> *)dumpEntitlementsFromBinaryAtPath:(NSString *)binaryPath {
+    NSString *ldid = [self ldidPath];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:ldid]) return nil;
+
+    NSString *outLog = nil;
+    NSString *errLog = nil;
+    int code = [self spawnBinaryAtPath:ldid arguments:@[@"-e", binaryPath] asRoot:NO stdOut:&outLog stdErr:&errLog];
+    if (code != 0 || outLog.length == 0) return nil;
+
+    NSData *xmlData = [outLog dataUsingEncoding:NSUTF8StringEncoding];
+    if (!xmlData) return nil;
+    id plist = [NSPropertyListSerialization propertyListWithData:xmlData options:NSPropertyListImmutable format:NULL error:nil];
+    return [plist isKindOfClass:[NSDictionary class]] ? (NSDictionary<NSString *, id> *)plist : nil;
+}
+
+- (TSBridgeResult *)presignBinaryAtPath:(NSString *)binaryPath
+              withEntitlementsPlistPath:(NSString *)plistPath {
+    NSString *ldid = [self ldidPath];
+    NSString *signArg = [@"-S" stringByAppendingString:plistPath];
+    NSString *outLog = nil;
+    NSString *errLog = nil;
+    int code = [self spawnBinaryAtPath:ldid arguments:@[signArg, binaryPath] asRoot:NO stdOut:&outLog stdErr:&errLog];
+
+    TSBridgeResult *result = [[TSBridgeResult alloc] init];
+    result.exitCode = code;
+    result.stdoutLog = outLog ?: @"";
+    result.stderrLog = errLog ?: @"";
+    result.errorMessage = (code == 0) ? @"Pre-signed binary with merged entitlements." : (errLog.length > 0 ? errLog : [self errorDescriptionForCode:175]);
+    return result;
+}
+
 - (TSBridgeResult *)uninstallAppWithBundleID:(NSString *)bundleId
                                 customMethod:(BOOL)customMethod {
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObject:@"uninstall"];
