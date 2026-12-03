@@ -508,6 +508,24 @@ static NSString * _Nullable ts_findIconPathInApp(NSString *appPath, NSDictionary
     return -200;
 }
 
+static NSString * _Nullable ts_extractFirstPlistXML(NSString *rawOutput) {
+    if (rawOutput.length == 0) return nil;
+    NSRange plistStart = [rawOutput rangeOfString:@"<plist"];
+    if (plistStart.location == NSNotFound) return nil;
+    NSRange searchAfter = NSMakeRange(plistStart.location, rawOutput.length - plistStart.location);
+    NSRange plistEnd = [rawOutput rangeOfString:@"</plist>" options:0 range:searchAfter];
+    if (plistEnd.location == NSNotFound) return nil;
+
+    NSUInteger startIdx = plistStart.location;
+    NSRange prefixRange = NSMakeRange(0, plistStart.location);
+    NSRange xmlDecl = [rawOutput rangeOfString:@"<?xml" options:NSBackwardsSearch range:prefixRange];
+    if (xmlDecl.location != NSNotFound) {
+        startIdx = xmlDecl.location;
+    }
+    NSUInteger endIdx = NSMaxRange(plistEnd);
+    return [rawOutput substringWithRange:NSMakeRange(startIdx, endIdx - startIdx)];
+}
+
 - (nullable NSDictionary<NSString *, id> *)dumpEntitlementsFromBinaryAtPath:(NSString *)binaryPath {
     NSString *ldid = [self ldidPath];
     if (![[NSFileManager defaultManager] fileExistsAtPath:ldid]) return nil;
@@ -515,9 +533,21 @@ static NSString * _Nullable ts_findIconPathInApp(NSString *appPath, NSDictionary
     NSString *outLog = nil;
     NSString *errLog = nil;
     int code = [self spawnBinaryAtPath:ldid arguments:@[@"-e", binaryPath] asRoot:NO stdOut:&outLog stdErr:&errLog];
+    if (code != 0 || outLog.length == 0) {
+        NSString *rootOut = nil;
+        NSString *rootErr = nil;
+        int rootCode = [self spawnBinaryAtPath:ldid arguments:@[@"-e", binaryPath] asRoot:YES stdOut:&rootOut stdErr:&rootErr];
+        if (rootCode == 0 && rootOut.length > 0) {
+            code = rootCode;
+            outLog = rootOut;
+            errLog = rootErr;
+        }
+    }
     if (code != 0 || outLog.length == 0) return nil;
 
-    NSData *xmlData = [outLog dataUsingEncoding:NSUTF8StringEncoding];
+    // FAT binaries emit multiple concatenated XML plists; extract the first valid <plist>...</plist> block.
+    NSString *firstPlist = ts_extractFirstPlistXML(outLog) ?: outLog;
+    NSData *xmlData = [firstPlist dataUsingEncoding:NSUTF8StringEncoding];
     if (!xmlData) return nil;
     id plist = [NSPropertyListSerialization propertyListWithData:xmlData options:NSPropertyListImmutable format:NULL error:nil];
     return [plist isKindOfClass:[NSDictionary class]] ? (NSDictionary<NSString *, id> *)plist : nil;
@@ -530,6 +560,19 @@ static NSString * _Nullable ts_findIconPathInApp(NSString *appPath, NSDictionary
     NSString *outLog = nil;
     NSString *errLog = nil;
     int code = [self spawnBinaryAtPath:ldid arguments:@[signArg, binaryPath] asRoot:NO stdOut:&outLog stdErr:&errLog];
+    if (code != 0) {
+        NSString *rootOut = nil;
+        NSString *rootErr = nil;
+        int rootCode = [self spawnBinaryAtPath:ldid arguments:@[signArg, binaryPath] asRoot:YES stdOut:&rootOut stdErr:&rootErr];
+        if (rootCode == 0 || rootErr.length > 0) {
+            code = rootCode;
+            outLog = rootOut;
+            errLog = rootErr;
+        }
+    }
+    if (code == 0) {
+        chmod(binaryPath.fileSystemRepresentation, 0755);
+    }
 
     TSBridgeResult *result = [[TSBridgeResult alloc] init];
     result.exitCode = code;

@@ -530,6 +530,9 @@ func syncAndApplyEntitlements(
 		)
 	}
 
+	let nestedBundles = bundleIdChanged ? collectNestedAppBundles(in: app) : []
+	let hasNestedBundles = !nestedBundles.isEmpty
+
 	try processBinaryEntitlements(
 		executableURL: mainExecutable,
 		isMainApp: true,
@@ -537,13 +540,13 @@ func syncAndApplyEntitlements(
 		newMainBundleId: newBundleId,
 		targetBundleId: newBundleId,
 		bundleIdChanged: bundleIdChanged,
+		hasNestedBundles: hasNestedBundles,
 		userOverrides: opts.hasCustomTrollStoreEntitlements ? opts : nil,
 		bridge: bridge
 	)
 
 	// 2. Nested PlugIns/*.appex, Extensions/*.appex, Watch/*.app (recursive)
 	if bundleIdChanged {
-		let nestedBundles = collectNestedAppBundles(in: app)
 		for nestedURL in nestedBundles {
 			let subInfoURL = nestedURL.appendingPathComponent("Info.plist")
 			guard let subInfo = NSDictionary(contentsOf: subInfoURL),
@@ -563,6 +566,7 @@ func syncAndApplyEntitlements(
 					newMainBundleId: newBundleId,
 					targetBundleId: subTargetBundleId,
 					bundleIdChanged: true,
+					hasNestedBundles: false,
 					userOverrides: nil,
 					bridge: bridge
 				)
@@ -599,13 +603,21 @@ private func processBinaryEntitlements(
 	newMainBundleId: String,
 	targetBundleId: String,
 	bundleIdChanged: Bool,
+	hasNestedBundles: Bool,
 	userOverrides: MainSigningOptions?,
 	bridge: TrollStoreBridge
 ) throws {
+	let execName = executableURL.lastPathComponent
 	let existing = bridge.dumpEntitlementsFromBinary(atPath: executableURL.path)
+	Debug.shared.log(
+		message: "[EntSync] \(execName) (main=\(isMainApp)): existing=\(existing != nil) (keys=\(existing?.count ?? 0)), bundleIdChanged=\(bundleIdChanged)",
+		type: .info
+	)
 
-	// If binary has no original entitlements and no user overrides apply, leave untouched
-	if existing == nil && userOverrides == nil {
+	// If binary has no original entitlements:
+	// - For nested extensions without user overrides, skip.
+	// - For main app when bundleIdChanged == true, synthesize base entitlements so App Group works cleanly.
+	if existing == nil && userOverrides == nil && !(isMainApp && bundleIdChanged) {
 		return
 	}
 
@@ -614,18 +626,52 @@ private func processBinaryEntitlements(
 		for (k, v) in existing {
 			merged[k] = v
 		}
+	} else if isMainApp && bundleIdChanged {
+		merged["application-identifier"] = "TROLLTROLL.\(newMainBundleId)"
+		merged["com.apple.developer.team-identifier"] = "TROLLTROLL"
+		merged["com.apple.security.application-groups"] = ["group.\(newMainBundleId)"]
+		merged["keychain-access-groups"] = ["TROLLTROLL.*", "com.apple.token"]
+		merged["com.apple.private.security.container-required"] = newMainBundleId
+		Debug.shared.log(
+			message: "[EntSync] \(execName): synthesized base entitlements with group.\(newMainBundleId)",
+			type: .info
+		)
 	}
 
-	var modified = false
+	var modified = (existing == nil && isMainApp && bundleIdChanged)
 
 	if bundleIdChanged && existing != nil {
-		// 1. com.apple.security.application-groups
-		if let groups = merged["com.apple.security.application-groups"] as? [String] {
-			let updated = groups.map { replaceBoundedToken(in: $0, oldToken: oldMainBundleId, newToken: newMainBundleId) }
-			if updated != groups {
-				merged["com.apple.security.application-groups"] = updated
+		// 0. com.apple.private.security.container-required (TrollStore previously-signed IPAs pin old bundle ID string here!)
+		if let oldContainerReq = merged["com.apple.private.security.container-required"] as? String {
+			if userOverrides?.disableSandboxEntitlement == true {
+				merged.removeValue(forKey: "com.apple.private.security.container-required")
+				Debug.shared.log(message: "[EntSync] \(execName) container-required: \(oldContainerReq) -> <removed for no-sandbox>", type: .info)
+				modified = true
+			} else if oldContainerReq != targetBundleId {
+				merged["com.apple.private.security.container-required"] = targetBundleId
+				Debug.shared.log(message: "[EntSync] \(execName) container-required: \(oldContainerReq) -> \(targetBundleId)", type: .info)
 				modified = true
 			}
+		}
+
+		// 1. com.apple.security.application-groups
+		// Replace oldMainBundleId -> newMainBundleId AND always ensure "group.<newMainBundleId>" exists
+		// (handles forks like NagramiX/Telegram where original group name may differ from CFBundleIdentifier)
+		let requiredGroup = "group.\(newMainBundleId)"
+		if let groups = merged["com.apple.security.application-groups"] as? [String] {
+			var updated = groups.map { replaceBoundedToken(in: $0, oldToken: oldMainBundleId, newToken: newMainBundleId) }
+			if !updated.contains(requiredGroup) {
+				updated.append(requiredGroup)
+			}
+			if updated != groups {
+				merged["com.apple.security.application-groups"] = updated
+				Debug.shared.log(message: "[EntSync] \(execName) application-groups: \(groups) -> \(updated)", type: .info)
+				modified = true
+			}
+		} else if isMainApp && hasNestedBundles {
+			merged["com.apple.security.application-groups"] = [requiredGroup]
+			Debug.shared.log(message: "[EntSync] \(execName) application-groups: <none> -> [\(requiredGroup)]", type: .info)
+			modified = true
 		}
 
 		// 2. application-identifier (sync main app OR exact PlugIn CFBundleIdentifier, preserving TeamID prefix)
@@ -639,6 +685,7 @@ private func processBinaryEntitlements(
 			)
 			if updatedAppId != appIdEnt {
 				merged["application-identifier"] = updatedAppId
+				Debug.shared.log(message: "[EntSync] \(execName) application-identifier: \(appIdEnt) -> \(updatedAppId)", type: .info)
 				modified = true
 			}
 		}
@@ -699,6 +746,12 @@ private func processBinaryEntitlements(
 		}
 	}
 
+	// Always force ad-hoc pre-sign on main app when Bundle ID changed so any old fake CoreTrust cert
+	// is invalidated and trollstorehelper is guaranteed to re-sign cleanly (never fast-path).
+	if isMainApp && bundleIdChanged {
+		modified = true
+	}
+
 	guard modified else { return }
 
 	let plistData = try PropertyListSerialization.data(fromPropertyList: merged, format: .xml, options: 0)
@@ -707,15 +760,17 @@ private func processBinaryEntitlements(
 	try plistData.write(to: tmpPlist, options: .atomic)
 
 	let res = bridge.presignBinary(atPath: executableURL.path, withEntitlementsPlistPath: tmpPlist.path)
+	Debug.shared.log(
+		message: "[EntSync] presignBinary(\(execName)) exit=\(res.exitCode): \(res.errorMessage)",
+		type: res.exitCode == 0 ? .success : .error
+	)
 	if res.exitCode != 0 {
 		throw NSError(
 			domain: "ValkyrieEntitlementsError",
 			code: Int(res.exitCode),
-			userInfo: [NSLocalizedDescriptionKey: "ldid pre-sign failed for \(executableURL.lastPathComponent): \(res.errorMessage)"]
+			userInfo: [NSLocalizedDescriptionKey: "ldid pre-sign failed for \(execName): \(res.errorMessage)"]
 		)
 	}
-
-	Debug.shared.log(message: "Synced entitlements (\(merged.count) keys) for \(executableURL.lastPathComponent)", type: .success)
 }
 
 private func rewriteApplicationIdentifier(
