@@ -526,60 +526,134 @@ static NSString * _Nullable ts_extractFirstPlistXML(NSString *rawOutput) {
     return [rawOutput substringWithRange:NSMakeRange(startIdx, endIdx - startIdx)];
 }
 
+static NSString * _Nullable ts_createSystemLdidStageDir(void) {
+    NSString *dir = [NSString stringWithFormat:@"/private/tmp/valkyrie-ldid-%@", [NSUUID UUID].UUIDString];
+    NSError *err = nil;
+    if (![[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&err]) {
+        return nil;
+    }
+    chmod(dir.fileSystemRepresentation, 0755);
+    return dir;
+}
+
 - (nullable NSDictionary<NSString *, id> *)dumpEntitlementsFromBinaryAtPath:(NSString *)binaryPath {
     NSString *ldid = [self ldidPath];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:ldid]) return nil;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:ldid] || ![fm fileExistsAtPath:binaryPath]) return nil;
 
-    NSString *outLog = nil;
-    NSString *errLog = nil;
-    int code = [self spawnBinaryAtPath:ldid arguments:@[@"-e", binaryPath] asRoot:NO stdOut:&outLog stdErr:&errLog];
-    if (code != 0 || outLog.length == 0) {
-        NSString *rootOut = nil;
-        NSString *rootErr = nil;
-        int rootCode = [self spawnBinaryAtPath:ldid arguments:@[@"-e", binaryPath] asRoot:YES stdOut:&rootOut stdErr:&rootErr];
-        if (rootCode == 0 && rootOut.length > 0) {
-            code = rootCode;
-            outLog = rootOut;
-            errLog = rootErr;
+    NSString *stageDir = ts_createSystemLdidStageDir();
+    if (!stageDir) return nil;
+
+    @try {
+        NSString *stagedBin = [stageDir stringByAppendingPathComponent:binaryPath.lastPathComponent];
+        if (![fm copyItemAtPath:binaryPath toPath:stagedBin error:nil]) {
+            return nil;
         }
-    }
-    if (code != 0 || outLog.length == 0) return nil;
+        chmod(stagedBin.fileSystemRepresentation, 0755);
 
-    // FAT binaries emit multiple concatenated XML plists; extract the first valid <plist>...</plist> block.
-    NSString *firstPlist = ts_extractFirstPlistXML(outLog) ?: outLog;
-    NSData *xmlData = [firstPlist dataUsingEncoding:NSUTF8StringEncoding];
-    if (!xmlData) return nil;
-    id plist = [NSPropertyListSerialization propertyListWithData:xmlData options:NSPropertyListImmutable format:NULL error:nil];
-    return [plist isKindOfClass:[NSDictionary class]] ? (NSDictionary<NSString *, id> *)plist : nil;
+        NSString *outLog = nil;
+        NSString *errLog = nil;
+        int code = [self spawnBinaryAtPath:ldid arguments:@[@"-e", stagedBin] asRoot:NO stdOut:&outLog stdErr:&errLog];
+        if (code != 0 || outLog.length == 0) {
+            NSString *rootOut = nil;
+            NSString *rootErr = nil;
+            int rootCode = [self spawnBinaryAtPath:ldid arguments:@[@"-e", stagedBin] asRoot:YES stdOut:&rootOut stdErr:&rootErr];
+            if (rootCode == 0 && rootOut.length > 0) {
+                code = rootCode;
+                outLog = rootOut;
+                errLog = rootErr;
+            }
+        }
+        if (code != 0 || outLog.length == 0) return nil;
+
+        // FAT binaries emit multiple concatenated XML plists; extract the first valid <plist>...</plist> block.
+        NSString *firstPlist = ts_extractFirstPlistXML(outLog) ?: outLog;
+        NSData *xmlData = [firstPlist dataUsingEncoding:NSUTF8StringEncoding];
+        if (!xmlData) return nil;
+        id plist = [NSPropertyListSerialization propertyListWithData:xmlData options:NSPropertyListImmutable format:NULL error:nil];
+        return [plist isKindOfClass:[NSDictionary class]] ? (NSDictionary<NSString *, id> *)plist : nil;
+    } @finally {
+        [fm removeItemAtPath:stageDir error:nil];
+    }
 }
 
 - (TSBridgeResult *)presignBinaryAtPath:(NSString *)binaryPath
               withEntitlementsPlistPath:(NSString *)plistPath {
     NSString *ldid = [self ldidPath];
-    NSString *signArg = [@"-S" stringByAppendingString:plistPath];
-    NSString *outLog = nil;
-    NSString *errLog = nil;
-    int code = [self spawnBinaryAtPath:ldid arguments:@[signArg, binaryPath] asRoot:NO stdOut:&outLog stdErr:&errLog];
-    if (code != 0) {
-        NSString *rootOut = nil;
-        NSString *rootErr = nil;
-        int rootCode = [self spawnBinaryAtPath:ldid arguments:@[signArg, binaryPath] asRoot:YES stdOut:&rootOut stdErr:&rootErr];
-        if (rootCode == 0 || rootErr.length > 0) {
-            code = rootCode;
-            outLog = rootOut;
-            errLog = rootErr;
-        }
-    }
-    if (code == 0) {
-        chmod(binaryPath.fileSystemRepresentation, 0755);
+    NSFileManager *fm = [NSFileManager defaultManager];
+    TSBridgeResult *result = [[TSBridgeResult alloc] init];
+
+    NSString *stageDir = ts_createSystemLdidStageDir();
+    if (!stageDir) {
+        result.exitCode = 175;
+        result.stdoutLog = @"";
+        result.stderrLog = @"Failed to create /private/tmp staging directory for ldid.";
+        result.errorMessage = result.stderrLog;
+        return result;
     }
 
-    TSBridgeResult *result = [[TSBridgeResult alloc] init];
-    result.exitCode = code;
-    result.stdoutLog = outLog ?: @"";
-    result.stderrLog = errLog ?: @"";
-    result.errorMessage = (code == 0) ? @"Pre-signed binary with merged entitlements." : (errLog.length > 0 ? errLog : [self errorDescriptionForCode:175]);
-    return result;
+    @try {
+        NSString *stagedBin = [stageDir stringByAppendingPathComponent:binaryPath.lastPathComponent];
+        NSString *stagedPlist = [stageDir stringByAppendingPathComponent:@"entitlements.plist"];
+
+        NSError *stageErr = nil;
+        if (![fm copyItemAtPath:binaryPath toPath:stagedBin error:&stageErr]) {
+            result.exitCode = 175;
+            result.stdoutLog = @"";
+            result.stderrLog = stageErr.localizedDescription ?: @"Failed to stage binary into /private/tmp.";
+            result.errorMessage = result.stderrLog;
+            return result;
+        }
+        if (![fm copyItemAtPath:plistPath toPath:stagedPlist error:&stageErr]) {
+            result.exitCode = 175;
+            result.stdoutLog = @"";
+            result.stderrLog = stageErr.localizedDescription ?: @"Failed to stage entitlements.plist into /private/tmp.";
+            result.errorMessage = result.stderrLog;
+            return result;
+        }
+        chmod(stagedBin.fileSystemRepresentation, 0755);
+        chmod(stagedPlist.fileSystemRepresentation, 0644);
+
+        NSString *signArg = [@"-S" stringByAppendingString:stagedPlist];
+        NSString *outLog = nil;
+        NSString *errLog = nil;
+        int code = [self spawnBinaryAtPath:ldid arguments:@[signArg, stagedBin] asRoot:NO stdOut:&outLog stdErr:&errLog];
+        if (code != 0) {
+            NSString *rootOut = nil;
+            NSString *rootErr = nil;
+            int rootCode = [self spawnBinaryAtPath:ldid arguments:@[signArg, stagedBin] asRoot:YES stdOut:&rootOut stdErr:&rootErr];
+            if (rootCode == 0 || rootErr.length > 0) {
+                code = rootCode;
+                outLog = rootOut;
+                errLog = rootErr;
+            }
+        }
+
+        if (code == 0) {
+            NSError *replaceErr = nil;
+            [fm removeItemAtPath:binaryPath error:nil];
+            BOOL replaced = [fm moveItemAtPath:stagedBin toPath:binaryPath error:&replaceErr];
+            if (!replaced) {
+                replaced = [fm copyItemAtPath:stagedBin toPath:binaryPath error:&replaceErr];
+            }
+            if (!replaced) {
+                result.exitCode = 178;
+                result.stdoutLog = outLog ?: @"";
+                result.stderrLog = replaceErr.localizedDescription ?: @"Failed to move pre-signed binary back into app bundle.";
+                result.errorMessage = result.stderrLog;
+                return result;
+            }
+            chmod(binaryPath.fileSystemRepresentation, 0755);
+        }
+
+        result.exitCode = code;
+        result.stdoutLog = outLog ?: @"";
+        result.stderrLog = errLog ?: @"";
+        result.errorMessage = (code == 0) ? @"Pre-signed binary with merged entitlements." : (errLog.length > 0 ? errLog : [self errorDescriptionForCode:175]);
+        return result;
+    } @finally {
+        [fm removeItemAtPath:stageDir error:nil];
+    }
 }
 
 - (TSBridgeResult *)uninstallAppWithBundleID:(NSString *)bundleId
