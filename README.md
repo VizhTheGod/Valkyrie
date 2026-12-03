@@ -37,8 +37,8 @@ This project is built and tuned specifically for older devices that still run Tr
 
 1. VizhTheGod (https://github.com/VizhTheGod): TrollStore port and maintainer.
 2. claration (https://github.com/claration): Original Feather creator.
-3. Nyasami (https://github.com/Nyasami): Main contributor.
-4. opa334 (https://github.com/opa334): TrollStore and ChOma.
+3. Nagata Asami (https://github.com/Nyasami): Main contributor.
+4. opa334 (https://github.com/opa334): TrollStore, ChOma, and CoreTrust bypass.
 
 ## License
 
