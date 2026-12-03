@@ -15,7 +15,7 @@ import UIKit
 
 var downloadTaskManager = DownloadTaskManager.shared
 class AppDelegate: UIResponder, UIApplicationDelegate {
-    static let isSideloaded = Bundle.main.bundleIdentifier != "kh.crysalis.feather"
+    static let isSideloaded = Bundle.main.bundleIdentifier != "com.vizh.valkyrie"
     var window: UIWindow?
     var loaderAlert = presentLoader()
 
@@ -59,11 +59,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         Debug.shared.log(message: "Version: \(UIDevice.current.systemVersion)")
         Debug.shared.log(message: "Name: \(UIDevice.current.name)")
         Debug.shared.log(message: "Model: \(UIDevice.current.model)")
-        Debug.shared.log(message: "Feather Version: \(logAppVersionInfo())\n")
+        Debug.shared.log(message: "Valkyrie Version: \(logAppVersionInfo())\n")
 
 		if Preferences.appUpdates {
 			// Register background task
-			BGTaskScheduler.shared.register(forTaskWithIdentifier: "kh.crysalis.feather.sourcerefresh", using: nil) { task in
+			BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.vizh.valkyrie.sourcerefresh", using: nil) { task in
 				self.handleAppRefresh(task: task as! BGAppRefreshTask)
 			}
 			scheduleAppRefresh()
@@ -85,7 +85,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func scheduleAppRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: "kh.crysalis.feather.sourcerefresh")
+        let request = BGAppRefreshTaskRequest(identifier: "com.vizh.valkyrie.sourcerefresh")
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
 
         do {
@@ -115,7 +115,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func application(_: UIApplication, open url: URL, options _: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        if url.scheme == "feather" {
+        if url.scheme == "valkyrie" || url.scheme == "feather" {
             // I know this is super hacky, honestly
             // I don't *exactly* care as it just works :shrug:
             if let config = url.absoluteString.range(of: "/source/") {
@@ -295,7 +295,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 config.urlCache = nil
                 return DataLoader(configuration: config)
             }()
-            let dataCache = try? DataCache(name: "kh.crysalis.feather.datacache") // disk cache
+            let dataCache = try? DataCache(name: "com.vizh.valkyrie.datacache") // disk cache
             let imageCache = Nuke.ImageCache() // memory cache
             dataCache?.sizeLimit = 500 * 1024 * 1024
             imageCache.costLimit = 100 * 1024 * 1024
@@ -369,7 +369,7 @@ struct FeatherTSOnboardingView: View {
 
                 Text(String.localized("ONBOARDING_WELCOMETITLE_1"))
                     .font(.title2.bold())
-                Text("FeatherTS")
+                Text("Valkyrie")
                     .font(.largeTitle.bold())
                     .foregroundColor(.accentColor)
             }

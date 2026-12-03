@@ -1,13 +1,13 @@
-# FeatherTS — All-in-One Feather x TrollStore Makefile
+# Valkyrie — All-in-One Feather x TrollStore Makefile
 # Builds arm64 iOS 15.0+ app bundle, embeds standalone trollstorehelper & ldid,
-# signs with TrollStore entitlements (fastPathSign / ldid), and outputs packages/FeatherTS.tipa
+# signs with TrollStore entitlements (fastPathSign / ldid), and outputs packages/Valkyrie.tipa
 
 TARGET_CODESIGN ?= $(shell which ldid)
 FASTPATH_SIGN   ?= ../TrollStore-2.1.1/Exploits/fastPathSign/fastPathSign
 
 PLATFORM        = iphoneos
 NAME            = feather
-OUTPUT_NAME     = FeatherTS
+OUTPUT_NAME     = Valkyrie
 SCHEME          ?= 'feather (Debug)'
 RELEASE         = Release-iphoneos
 CONFIGURATION   = Release

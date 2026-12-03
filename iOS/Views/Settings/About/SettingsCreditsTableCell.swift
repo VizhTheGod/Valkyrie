@@ -1,162 +1,162 @@
 //
 //  SettingsCreditsTableCell.swift
-//  feather
-//
-//  Created by samara on 7/10/24.
-//  Copyright (c) 2024 Samara M (khcrysalis)
+//  Valkyrie
 //
 
 import UIKit
+import Nuke
 
-struct CreditsPerson: Codable {
-	let name: String?
-	let desc: String?
-	let github: String
+struct ValkyrieCreditEntry {
+	let displayName: String
+	let githubUsername: String
+	let role: String
+
+	var githubURL: URL? {
+		URL(string: "https://github.com/\(githubUsername)")
+	}
+
+	var avatarURL: URL? {
+		URL(string: "https://github.com/\(githubUsername).png")
+	}
+
+	var subtitleText: String {
+		"@\(githubUsername) · \(role)"
+	}
+
+	var fallbackInitial: String {
+		let cleaned = displayName.trimmingCharacters(in: CharacterSet(charactersIn: "@ "))
+		return String(cleaned.prefix(1)).uppercased()
+	}
 }
 
-class PersonCell: UITableViewCell {
-	var personImageView: UIImageView = {
-		let imageView = UIImageView()
-		imageView.translatesAutoresizingMaskIntoConstraints = false
-		imageView.contentMode = .scaleAspectFit
-		imageView.layer.cornerRadius = 22.5
-		imageView.clipsToBounds = true
-		
-		return imageView
+final class ValkyrieCreditCell: UITableViewCell {
+	static let reuseId = "ValkyrieCreditCell"
+
+	private var imageTask: ImageTask?
+
+	private let avatarContainer: UIView = {
+		let v = UIView()
+		v.translatesAutoresizingMaskIntoConstraints = false
+		v.layer.cornerRadius = 22
+		v.clipsToBounds = true
+		v.backgroundColor = UIColor.tintColor.withAlphaComponent(0.14)
+		return v
 	}()
 
-	var nameLabel: UILabel = {
-		let label = UILabel()
-		label.font = UIFont.systemFont(ofSize: 17, weight: .semibold)
-		label.translatesAutoresizingMaskIntoConstraints = false
-		label.numberOfLines = 0
-		label.lineBreakMode = .byWordWrapping
-		return label
+	private let fallbackLabel: UILabel = {
+		let l = UILabel()
+		l.translatesAutoresizingMaskIntoConstraints = false
+		l.font = .systemFont(ofSize: 17, weight: .bold)
+		l.textColor = .tintColor
+		l.textAlignment = .center
+		return l
 	}()
 
-	var roleLabel: UILabel = {
-		let label = UILabel()
-		label.font = UIFont.systemFont(ofSize: 14)
-		label.translatesAutoresizingMaskIntoConstraints = false
-		label.numberOfLines = 0
-		label.textColor = .secondaryLabel
-		label.lineBreakMode = .byWordWrapping
-		return label
+	private let avatarImageView: UIImageView = {
+		let iv = UIImageView()
+		iv.translatesAutoresizingMaskIntoConstraints = false
+		iv.contentMode = .scaleAspectFill
+		iv.clipsToBounds = true
+		return iv
 	}()
 
-	func configure(with person: CreditsPerson) {
-		nameLabel.text = person.name ?? person.github
-		roleLabel.text = person.desc ?? person.github
+	private let nameLabel: UILabel = {
+		let l = UILabel()
+		l.translatesAutoresizingMaskIntoConstraints = false
+		l.font = .systemFont(ofSize: 16, weight: .semibold)
+		l.textColor = .label
+		l.lineBreakMode = .byTruncatingTail
+		return l
+	}()
 
-		URLSession.shared.dataTask(with: URL(string: "https://github.com/\(person.github).png")!) { data, _, _ in
-			if let data = data, let uiImage = UIImage(data: data) {
+	private let subtitleLabel: UILabel = {
+		let l = UILabel()
+		l.translatesAutoresizingMaskIntoConstraints = false
+		l.font = .systemFont(ofSize: 13, weight: .regular)
+		l.textColor = .secondaryLabel
+		l.lineBreakMode = .byTruncatingTail
+		return l
+	}()
+
+	override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+		super.init(style: style, reuseIdentifier: reuseIdentifier)
+		setupUI()
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		setupUI()
+	}
+
+	override func prepareForReuse() {
+		super.prepareForReuse()
+		imageTask?.cancel()
+		imageTask = nil
+		avatarImageView.image = nil
+		avatarImageView.isHidden = true
+		fallbackLabel.isHidden = false
+	}
+
+	private func setupUI() {
+		selectionStyle = .default
+		if let arrow = UIImage(systemName: "arrow.up.forward")?.withTintColor(.tertiaryLabel, renderingMode: .alwaysOriginal) {
+			accessoryView = UIImageView(image: arrow)
+		}
+
+		avatarContainer.addSubview(fallbackLabel)
+		avatarContainer.addSubview(avatarImageView)
+		contentView.addSubview(avatarContainer)
+		contentView.addSubview(nameLabel)
+		contentView.addSubview(subtitleLabel)
+
+		NSLayoutConstraint.activate([
+			avatarContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+			avatarContainer.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+			avatarContainer.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 10),
+			avatarContainer.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -10),
+			avatarContainer.widthAnchor.constraint(equalToConstant: 44),
+			avatarContainer.heightAnchor.constraint(equalToConstant: 44),
+
+			fallbackLabel.centerXAnchor.constraint(equalTo: avatarContainer.centerXAnchor),
+			fallbackLabel.centerYAnchor.constraint(equalTo: avatarContainer.centerYAnchor),
+
+			avatarImageView.topAnchor.constraint(equalTo: avatarContainer.topAnchor),
+			avatarImageView.bottomAnchor.constraint(equalTo: avatarContainer.bottomAnchor),
+			avatarImageView.leadingAnchor.constraint(equalTo: avatarContainer.leadingAnchor),
+			avatarImageView.trailingAnchor.constraint(equalTo: avatarContainer.trailingAnchor),
+
+			nameLabel.leadingAnchor.constraint(equalTo: avatarContainer.trailingAnchor, constant: 12),
+			nameLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+			nameLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
+
+			subtitleLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
+			subtitleLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
+			subtitleLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 2),
+			subtitleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
+		])
+	}
+
+	func configure(with entry: ValkyrieCreditEntry) {
+		nameLabel.text = entry.displayName
+		subtitleLabel.text = entry.subtitleText
+		fallbackLabel.text = entry.fallbackInitial.isEmpty ? "V" : entry.fallbackInitial
+		fallbackLabel.isHidden = false
+		avatarImageView.image = nil
+		avatarImageView.isHidden = true
+
+		imageTask?.cancel()
+		guard let url = entry.avatarURL else { return }
+
+		let request = ImageRequest(url: url)
+		imageTask = ImagePipeline.shared.loadImage(with: request) { [weak self] result in
+			guard let self = self else { return }
+			if case .success(let response) = result {
 				DispatchQueue.main.async {
-					self.personImageView.image = uiImage
+					self.avatarImageView.image = response.image
+					self.avatarImageView.isHidden = false
+					self.fallbackLabel.isHidden = true
 				}
 			}
 		}
-		.resume()
-	}
-
-	override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-		super.init(style: style, reuseIdentifier: reuseIdentifier)
-		setupViews()
-	}
-
-	required init?(coder aDecoder: NSCoder) {
-		fatalError("init(coder:) has not been implemented")
-	}
-
-	private func setupViews() {
-		contentView.addSubview(personImageView)
-		contentView.addSubview(nameLabel)
-		contentView.addSubview(roleLabel)
-
-		NSLayoutConstraint.activate([
-			personImageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-			personImageView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-			personImageView.widthAnchor.constraint(equalToConstant: 45),
-			personImageView.heightAnchor.constraint(equalToConstant: 45),
-
-			nameLabel.leadingAnchor.constraint(equalTo: personImageView.trailingAnchor, constant: 16),
-			nameLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-			nameLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-
-			roleLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
-			roleLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 4),
-			roleLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
-			roleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12)
-		])
-	}
-}
-
-class BatchPersonCell: UITableViewCell {
-
-	private let textView: UITextView = {
-		let textView = UITextView()
-		textView.translatesAutoresizingMaskIntoConstraints = false
-		textView.isEditable = false
-		textView.isScrollEnabled = false
-		textView.isUserInteractionEnabled = true
-		textView.dataDetectorTypes = .link
-		textView.linkTextAttributes = [
-			.foregroundColor: UIColor.tintColor
-		]
-		textView.textContainerInset = .zero
-		textView.backgroundColor = .clear
-		textView.textContainer.lineFragmentPadding = 0
-		textView.textAlignment = .center
-		return textView
-	}()
-
-	override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-		super.init(style: style, reuseIdentifier: reuseIdentifier)
-		setupViews()
-	}
-
-	required init?(coder aDecoder: NSCoder) {
-		fatalError("init(coder:) has not been implemented")
-	}
-
-	func configure(with persons: [CreditsPerson]) {
-		let attributedText = NSMutableAttributedString()
-		
-		for (index, person) in persons.enumerated() {
-			let name = person.name ?? person.github
-			let githubUsername = person.github
-			
-			let personText = "\(name)"
-			let attributedPersonText = NSMutableAttributedString(string: personText, attributes: [
-				.font: UIFont.systemFont(ofSize: 15, weight: .semibold)
-			])
-			
-			if let githubURL = URL(string: "https://github.com/\(githubUsername)") {
-				let nameRange = (personText as NSString).range(of: name)
-				attributedPersonText.addAttribute(.link, value: githubURL, range: nameRange)
-			}
-			
-			if index < persons.count - 1 {
-				let commaText = NSAttributedString(string: ", ", attributes: [
-					.font: UIFont.systemFont(ofSize: 15, weight: .regular),
-					.foregroundColor: UIColor.label
-				])
-				attributedPersonText.append(commaText)
-			}
-			
-			attributedText.append(attributedPersonText)
-		}
-		
-		textView.attributedText = attributedText
-	}
-
-	private func setupViews() {
-		contentView.addSubview(textView)
-		
-		NSLayoutConstraint.activate([
-			textView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-			textView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-			textView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
-			textView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
-		])
 	}
 }

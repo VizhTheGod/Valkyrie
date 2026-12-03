@@ -6,6 +6,8 @@
 	<array>
 		<string>kh.crysalis.feather.sourcerefresh</string>
 	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Valkyrie</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -98,6 +100,10 @@
 			<false/>
 		</dict>
 	</dict>
+	<key>CFBundleName</key>
+	<string>Valkyrie</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -109,11 +115,14 @@
 			<string>kh.crysalis.feather</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>valkyrie</string>
 				<string>feather</string>
 			</array>
 		</dict>
 		<dict/>
 	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

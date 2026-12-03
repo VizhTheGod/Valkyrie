@@ -1,6 +1,6 @@
 //
 //  SettingsViewController.swift
-//  FeatherTS
+//  Valkyrie
 //
 
 import UIKit
@@ -9,7 +9,7 @@ import SwiftUI
 
 class SettingsViewController: FRSTableViewController {
 	let aboutSection = [
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "FeatherTS"),
+		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "Valkyrie"),
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SUBMIT_FEEDBACK"),
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_GITHUB")
 	]
@@ -26,11 +26,9 @@ class SettingsViewController: FRSTableViewController {
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SIGN_OPTIONS")
 	]
 
-	let logsSection = [
-		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_VIEW_LOGS")
-	]
-
-	let foldersSection = [
+	let storageAndLogsSection = [
+		"Storage & Cache",
+		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_VIEW_LOGS"),
 		String.localized("SETTINGS_VIEW_CONTROLLER_CELL_APPS_FOLDER")
 	]
 
@@ -46,8 +44,7 @@ class SettingsViewController: FRSTableViewController {
 			aboutSection,
 			displaySection,
 			trollStoreSection,
-			logsSection,
-			foldersSection,
+			storageAndLogsSection,
 			resetSection
 		]
 
@@ -55,21 +52,11 @@ class SettingsViewController: FRSTableViewController {
 			"",
 			"",
 			"TrollStore",
-			"",
-			"",
+			"Storage & Diagnostics",
 			""
 		]
 		ensureTableDataHasSections()
-		seeIfDonateShouldAppear()
 		setupNavigation()
-	}
-
-	fileprivate func seeIfDonateShouldAppear() {
-		if !Preferences.beta {
-			let donateSection = ["Donate"]
-			tableData.insert(donateSection, at: 0)
-			sectionTitles.insert("", at: 0)
-		}
 	}
 
 	override func viewWillAppear(_ animated: Bool) {
@@ -84,23 +71,18 @@ class SettingsViewController: FRSTableViewController {
 
 extension SettingsViewController {
 	override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-		if Preferences.beta && section == 0 {
-			return String.localized("SETTINGS_VIEW_CONTROLLER_SECTION_FOOTER_ISSUES")
-		} else if !Preferences.beta && section == 1 {
+		if section == 0 {
 			return String.localized("SETTINGS_VIEW_CONTROLLER_SECTION_FOOTER_ISSUES")
 		}
-
-		switch section {
-		case sectionTitles.count - 1:
-			return "FeatherTS \(AppDelegate().logAppVersionInfo()) • iOS \(UIDevice.current.systemVersion)"
-		default:
-			return nil
+		if section == sectionTitles.count - 1 {
+			return "Valkyrie \(AppDelegate().logAppVersionInfo()) • iOS \(UIDevice.current.systemVersion)"
 		}
+		return nil
 	}
 
 	override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
 		let reuseIdentifier = "Cell"
-		var cell = UITableViewCell(style: .value1, reuseIdentifier: reuseIdentifier)
+		let cell = UITableViewCell(style: .value1, reuseIdentifier: reuseIdentifier)
 		cell.accessoryType = .none
 		cell.selectionStyle = .none
 
@@ -108,11 +90,7 @@ extension SettingsViewController {
 		cell.textLabel?.text = cellText
 
 		switch cellText {
-		case "Donate":
-			cell = DonationTableViewCell(style: .default, reuseIdentifier: "D")
-			cell.selectionStyle = .none
-
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "FeatherTS"):
+		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "Valkyrie"):
 			cell.setAccessoryIcon(with: "info.circle")
 			cell.selectionStyle = .default
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SUBMIT_FEEDBACK"),
@@ -152,6 +130,10 @@ extension SettingsViewController {
 			cell.setAccessoryIcon(with: "slider.horizontal.3")
 			cell.selectionStyle = .default
 
+		case "Storage & Cache":
+			cell.setAccessoryIcon(with: "internaldrive.fill")
+			cell.selectionStyle = .default
+
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_VIEW_LOGS"):
 			cell.setAccessoryIcon(with: "newspaper")
 			cell.selectionStyle = .default
@@ -177,15 +159,15 @@ extension SettingsViewController {
 	override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
 		let itemTapped = tableData[indexPath.section][indexPath.row]
 		switch itemTapped {
-		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "FeatherTS"):
+		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_ABOUT", arguments: "Valkyrie"):
 			let l = AboutViewController()
 			navigationController?.pushViewController(l, animated: true)
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_GITHUB"):
-			if let url = URL(string: "https://github.com/khcrysalis/Feather") {
+			if let url = URL(string: "https://github.com/VizhTheGod") {
 				UIApplication.shared.open(url, options: [:], completionHandler: nil)
 			}
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SUBMIT_FEEDBACK"):
-			if let url = URL(string: "https://github.com/khcrysalis/Feather/issues") {
+			if let url = URL(string: "https://github.com/VizhTheGod") {
 				UIApplication.shared.open(url, options: [:], completionHandler: nil)
 			}
 
@@ -200,7 +182,7 @@ extension SettingsViewController {
 			TrollStoreBridge.shared().ensureLdidInstalled { [weak self] ok, msg in
 				let alert = UIAlertController(
 					title: ok ? "TrollStore Engine Ready" : "TrollStore Engine",
-					message: msg ?? (ok ? "trollstorehelper and ldid are available." : "Ensure FeatherTS was installed with TrollStore."),
+					message: msg ?? (ok ? "trollstorehelper and ldid are available." : "Ensure Valkyrie was installed with TrollStore."),
 					preferredStyle: .alert
 				)
 				alert.addAction(UIAlertAction(title: String.localized("OK"), style: .default))
@@ -229,6 +211,10 @@ extension SettingsViewController {
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_SIGN_OPTIONS"):
 			let signingDataWrapper = SigningDataWrapper(signingOptions: UserDefaults.standard.signingOptions)
 			let l = SigningsOptionViewController(signingDataWrapper: signingDataWrapper)
+			navigationController?.pushViewController(l, animated: true)
+
+		case "Storage & Cache":
+			let l = StorageManagerViewController()
 			navigationController?.pushViewController(l, animated: true)
 
 		case String.localized("SETTINGS_VIEW_CONTROLLER_CELL_VIEW_LOGS"):
