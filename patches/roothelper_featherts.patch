@@ -1,5 +1,5 @@
 --- TrollStore-2.1.1/RootHelper/main.m.orig	2026-12-03 03:50:04
-+++ TrollStore-2.1.1/RootHelper/main.m	2026-12-03 10:48:19
++++ TrollStore-2.1.1/RootHelper/main.m	2026-12-03 22:26:59
 @@ -3,6 +3,9 @@
  @import Foundation;
  #import "uicache.h"
@@ -52,7 +52,7 @@
  }
  
  #endif
-@@ -1212,7 +1225,84 @@
+@@ -1212,8 +1225,148 @@
  	int ret = installApp(tmpPackagePath, YES, force, NO, useInstalldMethod, skipUICache);
  	
  	[[NSFileManager defaultManager] removeItemAtPath:tmpPackagePath error:nil];
@@ -122,7 +122,7 @@
 +	if (![fm createDirectoryAtPath:tmpPayloadPath withIntermediateDirectories:YES attributes:nil error:nil]) {
 +		return 1;
 +	}
- 
++
 +	NSString *dstAppPath = [tmpPayloadPath stringByAppendingPathComponent:appBundlePath.lastPathComponent];
 +	int cloneRet = clonefile(appBundlePath.fileSystemRepresentation, dstAppPath.fileSystemRepresentation, 0);
 +	if (cloneRet != 0) {
@@ -134,13 +134,78 @@
 +
 +	int ret = installApp(tmpPackagePath, YES, force, NO, useInstalldMethod, skipUICache);
 +	[fm removeItemAtPath:tmpPackagePath error:nil];
++	return ret;
++}
++
++int dumpEntitlementsCommand(NSString *binaryPath)
++{
++	NSFileManager *fm = [NSFileManager defaultManager];
++	if (![fm fileExistsAtPath:binaryPath]) return 166;
++
++	NSDictionary *entitlements = dumpEntitlementsFromBinaryAtPath(binaryPath);
++	if (entitlements && entitlements.count > 0) {
++		NSData *xmlData = [NSPropertyListSerialization dataWithPropertyList:entitlements
++																	 format:NSPropertyListXMLFormat_v1_0
++																	options:0
++																	  error:nil];
++		if (xmlData.length > 0) {
++			fwrite(xmlData.bytes, 1, xmlData.length, stdout);
++			fflush(stdout);
++		}
++	}
++	return 0;
++}
++
++int presignBinaryCommand(NSString *plistPath, NSString *binaryPath)
++{
++#ifdef EMBEDDED_ROOT_HELPER
++	return -1;
++#else
++	NSFileManager *fm = [NSFileManager defaultManager];
++	if (![fm fileExistsAtPath:plistPath] || ![fm fileExistsAtPath:binaryPath]) return 166;
++
++	NSDictionary *entDict = [NSDictionary dictionaryWithContentsOfFile:plistPath];
++	if (![entDict isKindOfClass:[NSDictionary class]]) return 176;
++
++	NSString *stageDir = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"presign-%@", [NSUUID UUID].UUIDString]];
++	if (![fm createDirectoryAtPath:stageDir withIntermediateDirectories:YES attributes:nil error:nil]) {
++		return 178;
++	}
++
++	int ret = 175;
++	@try {
++		NSString *stagedBin = [stageDir stringByAppendingPathComponent:binaryPath.lastPathComponent];
++		if (![fm copyItemAtPath:binaryPath toPath:stagedBin error:nil]) {
++			return 178;
++		}
++		chmod(stagedBin.fileSystemRepresentation, 0755);
+ 
++		ret = signAdhoc(stagedBin, entDict);
++		if (ret == 0) {
++			[fm removeItemAtPath:binaryPath error:nil];
++			BOOL moved = [fm moveItemAtPath:stagedBin toPath:binaryPath error:nil];
++			if (!moved) {
++				moved = [fm copyItemAtPath:stagedBin toPath:binaryPath error:nil];
++			}
++			if (!moved) {
++				return 178;
++			}
++			lchown(binaryPath.fileSystemRepresentation, 501, 501);
++			chmod(binaryPath.fileSystemRepresentation, 0755);
++		}
++	} @finally {
++		[fm removeItemAtPath:stageDir error:nil];
++	}
  	return ret;
++#endif
  }
  
-@@ -1550,6 +1640,22 @@
+ void uninstallAllApps(BOOL useCustomMethod)
+@@ -1549,7 +1702,36 @@
+ 			BOOL skipUICache = [args containsObject:@"skip-uicache"];
  			NSString* ipaPath = args.lastObject;
  			ret = installIpa(ipaPath, force, useInstalldMethod, skipUICache);
- 		}
++		}
 +		else if([cmd isEqualToString:@"install-app"])
 +		{
 +			if(args.count < 2) return -3;
@@ -149,13 +214,26 @@
 +			BOOL skipUICache = [args containsObject:@"skip-uicache"];
 +			NSString* appPath = args.lastObject;
 +			ret = installAppBundle(appPath, force, useInstalldMethod, skipUICache);
-+		}
+ 		}
 +		else if([cmd isEqualToString:@"extract"])
 +		{
 +			if(args.count < 3) return -3;
 +			NSString* archivePath = args[1];
 +			NSString* destDir = args[2];
 +			ret = extractArchiveForMobile(archivePath, destDir);
++		}
++		else if([cmd isEqualToString:@"dump-entitlements"])
++		{
++			if(args.count < 2) return -3;
++			NSString* binaryPath = args[1];
++			ret = dumpEntitlementsCommand(binaryPath);
++		}
++		else if([cmd isEqualToString:@"presign"])
++		{
++			if(args.count < 3) return -3;
++			NSString* plistPath = args[1];
++			NSString* binaryPath = args[2];
++			ret = presignBinaryCommand(plistPath, binaryPath);
 +		}
  		else if([cmd isEqualToString:@"uninstall"])
  		{

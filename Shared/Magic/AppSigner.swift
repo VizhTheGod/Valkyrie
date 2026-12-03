@@ -742,6 +742,7 @@ private func processBinaryEntitlements(
 		}
 		if opts.disableSandboxEntitlement {
 			merged["com.apple.private.security.no-sandbox"] = true
+			merged.removeValue(forKey: "com.apple.private.security.container-required")
 			modified = true
 		}
 	}
