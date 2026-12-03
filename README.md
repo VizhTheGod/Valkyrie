@@ -1,88 +1,45 @@
+# Valkyrie
 
-# Feather
-[![GitHub Release](https://img.shields.io/github/v/release/khcrysalis/feather?include_prereleases)](https://github.com/khcrysalis/feather/releases)
-[![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/khcrysalis/feather/total)](https://github.com/khcrysalis/feather/releases)
-[![GitHub License](https://img.shields.io/github/license/khcrysalis/feather?color=%23C96FAD)](https://github.com/khcrysalis/feather/blob/main/LICENSE)
+Valkyrie is a standalone app manager, repository browser, app modifier, and direct installer built for TrollStore. It embeds a custom root helper and signing toolchain inside the app bundle, removing the need for p12 certificates, provisioning profiles, or a local installation server.
 
-Feather allows you to use an Apple Developer Account to sign and install applications on device without needing a computer on stock iOS versions, while allowing easy management with its applications.
+This project is built and tuned specifically for older devices that still run TrollStore, including iPhone 6s, iPhone 7, and other TrollStore compatible devices on iOS 15 and newer.
 
-Due to limitations, it's hard to tell if the application is actually installed, so you will need to keep track of whats on your device. This is an entirely stock application and uses built-in features to be able to do this!
+## Screenshots
+
+<p align="center">
+  <img src="Images/screenshots/screen1.png" width="190" alt="Sources" />
+  <img src="Images/screenshots/screen2.png" width="190" alt="Library" />
+  <img src="Images/screenshots/screen3.png" width="190" alt="Browse" />
+  <img src="Images/screenshots/screen4.png" width="190" alt="About" />
+</p>
+
+1. Sources tab for managing AltStore, ESign, and Feather repositories.
+2. Library tab for importing, modifying, and installing ipa or tipa packages.
+3. Browse tab combining all added repositories with search, repo filter pills, and sorting.
+4. About screen with project credits and acknowledgements.
 
 ## Features
 
-- Altstore repo support.
-- Import your own `.ipa`'s.
-- Inject tweaks when signing apps.
-- Install applications straight to your device seamlessly over the air.
-- Allows multiple certificate imports for easy switching.
-- Configurable signing options.
-- Meant to be used with Apple Accounts that are apart of `ADP` (Apple Developer Program).
-- No tracking, analytics, or any of the sort.
+1. Unified Browse tab aggregating apps across all added repositories with live search, horizontal repository filter pills, sorting by recent updates or name, pull to refresh, direct TrollStore install, and download to Library for modding.
+2. Full Bundle Identifier modification with automatic synchronization of App Groups, application identifier, keychain access groups, iCloud containers, and container entitlements across the main app and embedded extensions so cloned apps such as Telegram or NagramX work without sandbox permission errors.
+3. Tweak injection for dylib, deb, and framework files with ElleKit support, plus dylib removal and custom app name, version, and icon editing.
+4. Built in TrollStore Entitlements editor supporting jit enablement, sandbox disable option, and custom xml plist entitlement merging through the root helper.
+5. Fast native libarchive extraction and zero zip direct app bundle installation using copy on write cloning for quick imports and installs on older hardware.
+6. Installed Apps tab to open apps, enable jit, switch between User and System registration, refresh registrations, and uninstall TrollStore apps directly inside Valkyrie.
+7. Storage and Cache manager in Settings to inspect real disk usage and clear temporary files or cached images in one tap.
 
-## Preview
+## Installation and Build
 
-| <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="Images/Repos.png"><source media="(prefers-color-scheme: light)" srcset="Images/Repos_L.png"><img alt="Pointercrate-pocket." src="Images/Repos_L.png" width="200"></picture></p> | <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="Images/Store.png"><source media="(prefers-color-scheme: light)" srcset="Images/Store_L.png"><img alt="Pointercrate-pocket." src="Images/Store_L.png" width="200"></picture></p> | <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="Images/Library.png"><source media="(prefers-color-scheme: light)" srcset="Images/Library_L.png"><img alt="Pointercrate-pocket." src="Images/Library_L.png" width="200"></picture></p> | <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="Images/Sign.png"><source media="(prefers-color-scheme: light)" srcset="Images/Sign_L.png"><img alt="Pointercrate-pocket." src="Images/Sign_L.png" width="200"></picture></p> |
-|:--:|:--:|:--:|:--:|
-| **Sources** | **Store** | **Library** | **Signing** |
+1. Download the latest Valkyrie.tipa from GitHub Releases and install it directly with TrollStore on any supported device running iOS 15 or newer.
+2. To build from source on macOS with Xcode installed, clone this repository and run make package inside the project directory to generate packages/Valkyrie.tipa.
 
-## Building
+## Credits
 
-#### Minimum requirements
+1. VizhTheGod (https://github.com/VizhTheGod): TrollStore port and maintainer.
+2. claration (https://github.com/claration): Original Feather creator.
+3. Nyasami (https://github.com/Nyasami): Main contributor.
+4. opa334 (https://github.com/opa334): TrollStore and ChOma.
 
-- Xcode 15
-- Swift 5.9
-- iOS 15
+## License
 
-Feather is not exactly as light as a feather as it needs to include an entire server framework so it can host it's server locally, totaling around 40mb~ when successfully compiled. While this is annoying to me, it doesn't really matter at the end as it does it's job.
-
-1. Clone repository
-    ```sh
-    git clone https://github.com/khcrysalis/Feather
-    ```
-
-2. Compile
-    ```sh
-    cd Feather
-    gmake package SCHEME="'feather (Release)'" # Build, Use `SCHEME="'feather (Debug)'"` for debug build
-    ```
-
-3. Updating
-    ```sh
-    git pull
-    ```
-
-Using the makefile will automatically create an unsigned ipa inside the packages directory, using this to debug or report issues is not recommend. When making a pull request or reporting issues, it's generally advised you've used Xcode to debug your changes properly.
-
-## Sponsors
-
-| Thanks to all my [sponsors](https://github.com/sponsors/khcrysalis)!! |
-|:-:|
-| <img src="https://raw.githubusercontent.com/khcrysalis/github-sponsor-graph/main/graph.png"> |
-| _**"samara is cute" - Vendicated**_ |
-
-## Star History
-
-<a href="https://star-history.com/#khcrysalis/feather&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=khcrysalis/feather&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=khcrysalis/feather&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=khcrysalis/feather&type=Date" />
- </picture>
-</a>
-
-## Acknowledgements
-
-- ~~[localhost.direct](https://github.com/Upinel/localhost.direct) - localhost with public CA signed SSL certificate~~
-- [*.backloop.dev](https://backloop.dev/) - localhost with public CA signed SSL certificate
-- [Vapor](https://github.com/vapor/vapor) - A server-side Swift HTTP web framework.
-- [Zsign](https://github.com/zhlynn/zsign) - Allowing to sign on-device, reimplimented to work on other platforms such as iOS.
-- [Nuke](https://github.com/kean/Nuke) - Image caching.
-- [Asspp](https://github.com/Lakr233/Asspp) - Some code for setting up the http server.
-- [plistserver](https://github.com/nekohaxx/plistserver) - Hosted on https://api.palera.in
-
-## License 
-
-This project is licensed under the GPL-3.0 license. You can see the full details of the license [here](https://github.com/khcrysalis/Feather/blob/main/LICENSE). It's under this specific license because I wanted to make a project that is transparent to the user thats related to Apple Developer Account sideloading, before this project there weren't any open source projects that filled in this gap.
-
-By contributing to this project, you agree to license your code under the GPL-3.0 license as well, ensuring that your work, like all other contributions, remains freely accessible and open.
-
+Valkyrie is released under the GNU General Public License v3.0. See the LICENSE file in this repository for full license terms.

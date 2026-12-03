@@ -1,10 +1,20 @@
-*xcuserdata*
+# Xcode & macOS
 *.DS_Store
-.theos
-Packages
-packages*
+*xcuserdata*
 *xcuserstate*
-Payload*
-Payload
-/.vscode
+DerivedData/
+*.bak
+
+# Build artifacts & packages
+.theos/
+Packages/
 packages/
+packages*
+Payload/
+Payload*
+*.ipa
+*.tipa
+*.dmg
+
+# Editor
+/.vscode/
