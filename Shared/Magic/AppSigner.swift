@@ -80,9 +80,17 @@ func signInitialApp(
 			// Strip TSPreAppliedExploitType recursively so trollstorehelper always re-signs modified apps
 			stripPreAppliedExploitMarker(in: tmpDirApp)
 
-			// Apply TrollStore Entitlements overrides if user enabled any
-			if mainOptions.mainOptions.hasCustomTrollStoreEntitlements {
-				try applyTrollStoreEntitlements(main: mainOptions, app: tmpDirApp)
+			// Sync Entitlements when Bundle ID changed (main app + PlugIns/Extensions/Watch)
+			// and merge user TrollStore Entitlements overrides in a single ldid pre-sign pass.
+			let resolvedNewBundleId = mainOptions.mainOptions.bundleId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+			let bundleIdChanged = !originalBundleId.isEmpty && !resolvedNewBundleId.isEmpty && originalBundleId != resolvedNewBundleId
+			if bundleIdChanged || mainOptions.mainOptions.hasCustomTrollStoreEntitlements {
+				try syncAndApplyEntitlements(
+					main: mainOptions,
+					app: tmpDirApp,
+					oldBundleId: originalBundleId,
+					newBundleId: bundleIdChanged ? resolvedNewBundleId : originalBundleId
+				)
 			}
 
 			let signedUUID = UUID().uuidString
@@ -244,12 +252,13 @@ func updateInfoPlist(
 		infoDict["CFBundleIcons~ipad"] = cfBundleIconsIpad
 	}
 
-	// 2. Update Bundle Identifier (+ recursively sync PlugIns/*.appex, Extensions, Watch apps)
+	// 2. Update Bundle Identifier (+ recursively sync PlugIns/*.appex, Extensions, Watch apps & App Group strings)
 	if let newBundleId = main.mainOptions.bundleId?.trimmingCharacters(in: .whitespacesAndNewlines),
 	   !newBundleId.isEmpty {
 		let oldId = originalBundleId.isEmpty ? ((infoDict["CFBundleIdentifier"] as? String) ?? "") : originalBundleId
 		infoDict["CFBundleIdentifier"] = newBundleId
 		if !oldId.isEmpty && oldId != newBundleId {
+			replaceAppGroupReferences(in: infoDict, oldBundleId: oldId, newBundleId: newBundleId)
 			updateNestedBundleIdentifiers(in: app, oldBundleId: oldId, newBundleId: newBundleId)
 		}
 	}
@@ -336,6 +345,8 @@ func updateNestedBundleIdentifiers(in bundleDir: URL, oldBundleId: String, newBu
 				subInfo["NSExtension"] = replaceBundleIdPrefix(in: nsExt, oldBundleId: oldBundleId, newBundleId: newBundleId)
 			}
 
+			replaceAppGroupReferences(in: subInfo, oldBundleId: oldBundleId, newBundleId: newBundleId)
+
 			subInfo.removeObject(forKey: "TSPreAppliedExploitType")
 			try? subInfo.write(to: subInfoURL)
 			Debug.shared.log(message: "Synced nested bundle ID for \(itemURL.lastPathComponent)")
@@ -344,6 +355,71 @@ func updateNestedBundleIdentifiers(in bundleDir: URL, oldBundleId: String, newBu
 			updateNestedBundleIdentifiers(in: itemURL, oldBundleId: oldBundleId, newBundleId: newBundleId)
 		}
 	}
+}
+
+private func replaceAppGroupReferences(in dict: NSMutableDictionary, oldBundleId: String, newBundleId: String) {
+	let oldGroup = "group.\(oldBundleId)"
+	let newGroup = "group.\(newBundleId)"
+	guard let keys = dict.allKeys as? [String] else { return }
+	for key in keys {
+		guard let val = dict[key] else { continue }
+		let updated = replaceGroupToken(in: val, oldGroup: oldGroup, newGroup: newGroup)
+		dict[key] = updated
+	}
+}
+
+private func replaceGroupToken(in value: Any, oldGroup: String, newGroup: String) -> Any {
+	if let str = value as? String {
+		if str.contains(oldGroup) {
+			return replaceBoundedToken(in: str, oldToken: oldGroup, newToken: newGroup)
+		}
+		return str
+	}
+	if let dict = value as? [String: Any] {
+		var out: [String: Any] = [:]
+		for (k, v) in dict {
+			out[k] = replaceGroupToken(in: v, oldGroup: oldGroup, newGroup: newGroup)
+		}
+		return out
+	}
+	if let arr = value as? [Any] {
+		return arr.map { replaceGroupToken(in: $0, oldGroup: oldGroup, newGroup: newGroup) }
+	}
+	return value
+}
+
+/// Replaces `oldToken` with `newToken` only at identifier boundaries (start/`.`) and (end/`.`/`*`).
+private func replaceBoundedToken(in source: String, oldToken: String, newToken: String) -> String {
+	guard !oldToken.isEmpty, source.contains(oldToken) else { return source }
+	var result = ""
+	var searchStart = source.startIndex
+
+	while searchStart < source.endIndex,
+		  let range = source.range(of: oldToken, range: searchStart..<source.endIndex) {
+		let beforeOK: Bool = {
+			if range.lowerBound == source.startIndex { return true }
+			let prev = source[source.index(before: range.lowerBound)]
+			return prev == "." || prev == ")" || prev == "/" || prev == ":"
+		}()
+		let afterOK: Bool = {
+			if range.upperBound == source.endIndex { return true }
+			let next = source[range.upperBound]
+			return next == "." || next == "*" || next == "/" || next == ":"
+		}()
+
+		if beforeOK && afterOK {
+			result += source[searchStart..<range.lowerBound]
+			result += newToken
+			searchStart = range.upperBound
+		} else {
+			result += source[searchStart..<range.upperBound]
+			searchStart = range.upperBound
+		}
+	}
+	if searchStart < source.endIndex {
+		result += source[searchStart..<source.endIndex]
+	}
+	return result
 }
 
 private func replaceBundleIdPrefix(in value: Any, oldBundleId: String, newBundleId: String) -> Any {
@@ -418,73 +494,256 @@ func updateLocalizedInfoPlist(in appDirectory: URL, newDisplayName: String) {
 	}
 }
 
-/// Dumps original entitlements from the main executable using bundled ldid, merges user-chosen
-/// TrollStore entitlement overrides (JIT, no-sandbox, custom .plist), and ad-hoc pre-signs
-/// the main executable so trollstorehelper preserves them during CoreTrust signing.
-func applyTrollStoreEntitlements(main: SigningMainDataWrapper, app: URL) throws {
+/// Synchronizes App Groups, application-identifier, keychain-access-groups, and iCloud entitlements
+/// across the main app AND all nested PlugIns/*.appex / Extensions/*.appex / Watch/*.app when Bundle ID
+/// changes, and merges user TrollStore Entitlements overrides (JIT, no-sandbox, custom .plist) into a
+/// single ldid pre-sign pass so trollstorehelper preserves them during CoreTrust signing.
+func syncAndApplyEntitlements(
+	main: SigningMainDataWrapper,
+	app: URL,
+	oldBundleId: String,
+	newBundleId: String
+) throws {
 	let opts = main.mainOptions
-	guard opts.hasCustomTrollStoreEntitlements else { return }
+	let bundleIdChanged = !oldBundleId.isEmpty && !newBundleId.isEmpty && oldBundleId != newBundleId
+	guard bundleIdChanged || opts.hasCustomTrollStoreEntitlements else { return }
 
+	let bridge = TrollStoreBridge.shared()
+	guard bridge.isLdidInstalled() else {
+		if opts.hasCustomTrollStoreEntitlements {
+			throw NSError(
+				domain: "ValkyrieEntitlementsError",
+				code: 173,
+				userInfo: [NSLocalizedDescriptionKey: "Bundled ldid is missing; cannot apply TrollStore entitlements."]
+			)
+		}
+		Debug.shared.log(message: "Bundled ldid not found; skipping automatic entitlement sync.", type: .warning)
+		return
+	}
+
+	// 1. Main executable (bundle ID entitlement sync + user TrollStore overrides merged in one pass)
 	guard let mainExecutable = try TweakHandler.findExecutable(at: app) else {
 		throw NSError(
 			domain: "ValkyrieEntitlementsError",
 			code: 174,
-			userInfo: [NSLocalizedDescriptionKey: "Could not locate app main executable to apply TrollStore entitlements."]
+			userInfo: [NSLocalizedDescriptionKey: "Could not locate app main executable to apply entitlements."]
 		)
 	}
 
-	let bridge = TrollStoreBridge.shared()
-	guard bridge.isLdidInstalled() else {
-		throw NSError(
-			domain: "ValkyrieEntitlementsError",
-			code: 173,
-			userInfo: [NSLocalizedDescriptionKey: "Bundled ldid is missing; cannot merge TrollStore entitlements."]
-		)
+	try processBinaryEntitlements(
+		executableURL: mainExecutable,
+		isMainApp: true,
+		oldMainBundleId: oldBundleId,
+		newMainBundleId: newBundleId,
+		targetBundleId: newBundleId,
+		bundleIdChanged: bundleIdChanged,
+		userOverrides: opts.hasCustomTrollStoreEntitlements ? opts : nil,
+		bridge: bridge
+	)
+
+	// 2. Nested PlugIns/*.appex, Extensions/*.appex, Watch/*.app (recursive)
+	if bundleIdChanged {
+		let nestedBundles = collectNestedAppBundles(in: app)
+		for nestedURL in nestedBundles {
+			let subInfoURL = nestedURL.appendingPathComponent("Info.plist")
+			guard let subInfo = NSDictionary(contentsOf: subInfoURL),
+				  let execName = subInfo["CFBundleExecutable"] as? String,
+				  !execName.isEmpty else {
+				continue
+			}
+			let execURL = nestedURL.appendingPathComponent(execName)
+			guard FileManager.default.fileExists(atPath: execURL.path) else { continue }
+			let subTargetBundleId = (subInfo["CFBundleIdentifier"] as? String) ?? newBundleId
+
+			do {
+				try processBinaryEntitlements(
+					executableURL: execURL,
+					isMainApp: false,
+					oldMainBundleId: oldBundleId,
+					newMainBundleId: newBundleId,
+					targetBundleId: subTargetBundleId,
+					bundleIdChanged: true,
+					userOverrides: nil,
+					bridge: bridge
+				)
+			} catch {
+				// Non-fatal for extensions (e.g., encrypted extension binaries)
+				Debug.shared.log(message: "Warning: skipped entitlement sync for \(nestedURL.lastPathComponent): \(error.localizedDescription)", type: .warning)
+			}
+		}
+	}
+}
+
+private func collectNestedAppBundles(in bundleDir: URL) -> [URL] {
+	let fm = FileManager.default
+	var result: [URL] = []
+	for containerName in ["PlugIns", "Extensions", "Watch"] {
+		let containerURL = bundleDir.appendingPathComponent(containerName)
+		guard let items = try? fm.contentsOfDirectory(at: containerURL, includingPropertiesForKeys: nil) else {
+			continue
+		}
+		for itemURL in items {
+			let ext = itemURL.pathExtension.lowercased()
+			guard ext == "appex" || ext == "app" else { continue }
+			result.append(itemURL)
+			result.append(contentsOf: collectNestedAppBundles(in: itemURL))
+		}
+	}
+	return result
+}
+
+private func processBinaryEntitlements(
+	executableURL: URL,
+	isMainApp: Bool,
+	oldMainBundleId: String,
+	newMainBundleId: String,
+	targetBundleId: String,
+	bundleIdChanged: Bool,
+	userOverrides: MainSigningOptions?,
+	bridge: TrollStoreBridge
+) throws {
+	let existing = bridge.dumpEntitlementsFromBinary(atPath: executableURL.path)
+
+	// If binary has no original entitlements and no user overrides apply, leave untouched
+	if existing == nil && userOverrides == nil {
+		return
 	}
 
 	var merged: [String: Any] = [:]
-	if let existing = bridge.dumpEntitlementsFromBinary(atPath: mainExecutable.path) {
+	if let existing = existing {
 		for (k, v) in existing {
 			merged[k] = v
 		}
 	}
 
-	// Merge custom XML plist first so explicit toggles take precedence if overlapping
-	let customRaw = opts.customEntitlementsPlist.trimmingCharacters(in: .whitespacesAndNewlines)
-	if !customRaw.isEmpty {
-		guard let data = customRaw.data(using: .utf8),
-			  let parsed = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
-			throw NSError(
-				domain: "ValkyrieEntitlementsError",
-				code: 176,
-				userInfo: [NSLocalizedDescriptionKey: "Custom entitlements plist is not valid XML property list dictionary."]
-			)
+	var modified = false
+
+	if bundleIdChanged && existing != nil {
+		// 1. com.apple.security.application-groups
+		if let groups = merged["com.apple.security.application-groups"] as? [String] {
+			let updated = groups.map { replaceBoundedToken(in: $0, oldToken: oldMainBundleId, newToken: newMainBundleId) }
+			if updated != groups {
+				merged["com.apple.security.application-groups"] = updated
+				modified = true
+			}
 		}
-		for (k, v) in parsed {
-			merged[k] = v
+
+		// 2. application-identifier (sync main app OR exact PlugIn CFBundleIdentifier, preserving TeamID prefix)
+		if let appIdEnt = merged["application-identifier"] as? String {
+			let updatedAppId = rewriteApplicationIdentifier(
+				original: appIdEnt,
+				oldMainBundleId: oldMainBundleId,
+				newMainBundleId: newMainBundleId,
+				targetBundleId: targetBundleId,
+				isMainApp: isMainApp
+			)
+			if updatedAppId != appIdEnt {
+				merged["application-identifier"] = updatedAppId
+				modified = true
+			}
+		}
+
+		// 3. keychain-access-groups
+		if let keychainGroups = merged["keychain-access-groups"] as? [String] {
+			let updated = keychainGroups.map { replaceBoundedToken(in: $0, oldToken: oldMainBundleId, newToken: newMainBundleId) }
+			if updated != keychainGroups {
+				merged["keychain-access-groups"] = updated
+				modified = true
+			}
+		}
+
+		// 4. com.apple.developer.icloud-container-identifiers
+		if let icloudContainers = merged["com.apple.developer.icloud-container-identifiers"] as? [String] {
+			let updated = icloudContainers.map { replaceBoundedToken(in: $0, oldToken: oldMainBundleId, newToken: newMainBundleId) }
+			if updated != icloudContainers {
+				merged["com.apple.developer.icloud-container-identifiers"] = updated
+				modified = true
+			}
+		}
+
+		// 5. com.apple.developer.ubiquity-kvstore-identifier
+		if let kvStore = merged["com.apple.developer.ubiquity-kvstore-identifier"] as? String {
+			let updated = replaceBoundedToken(in: kvStore, oldToken: oldMainBundleId, newToken: newMainBundleId)
+			if updated != kvStore {
+				merged["com.apple.developer.ubiquity-kvstore-identifier"] = updated
+				modified = true
+			}
 		}
 	}
 
-	if opts.enableJITEntitlement {
-		merged["get-task-allow"] = true
+	// Merge user TrollStore Entitlements overrides (main app only)
+	if let opts = userOverrides {
+		let customRaw = opts.customEntitlementsPlist.trimmingCharacters(in: .whitespacesAndNewlines)
+		if !customRaw.isEmpty {
+			guard let data = customRaw.data(using: .utf8),
+				  let parsed = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+				throw NSError(
+					domain: "ValkyrieEntitlementsError",
+					code: 176,
+					userInfo: [NSLocalizedDescriptionKey: "Custom entitlements plist is not valid XML property list dictionary."]
+				)
+			}
+			for (k, v) in parsed {
+				merged[k] = v
+			}
+			modified = true
+		}
+
+		if opts.enableJITEntitlement {
+			merged["get-task-allow"] = true
+			modified = true
+		}
+		if opts.disableSandboxEntitlement {
+			merged["com.apple.private.security.no-sandbox"] = true
+			modified = true
+		}
 	}
-	if opts.disableSandboxEntitlement {
-		merged["com.apple.private.security.no-sandbox"] = true
-	}
+
+	guard modified else { return }
 
 	let plistData = try PropertyListSerialization.data(fromPropertyList: merged, format: .xml, options: 0)
 	let tmpPlist = FileManager.default.temporaryDirectory.appendingPathComponent("valkyrie-ent-\(UUID().uuidString).plist")
 	defer { try? FileManager.default.removeItem(at: tmpPlist) }
 	try plistData.write(to: tmpPlist, options: .atomic)
 
-	let res = bridge.presignBinary(atPath: mainExecutable.path, withEntitlementsPlistPath: tmpPlist.path)
+	let res = bridge.presignBinary(atPath: executableURL.path, withEntitlementsPlistPath: tmpPlist.path)
 	if res.exitCode != 0 {
 		throw NSError(
 			domain: "ValkyrieEntitlementsError",
 			code: Int(res.exitCode),
-			userInfo: [NSLocalizedDescriptionKey: "Failed to pre-sign binary with custom entitlements: \(res.errorMessage)"]
+			userInfo: [NSLocalizedDescriptionKey: "ldid pre-sign failed for \(executableURL.lastPathComponent): \(res.errorMessage)"]
 		)
 	}
 
-	Debug.shared.log(message: "Applied merged TrollStore entitlements (\(merged.count) keys) to \(mainExecutable.lastPathComponent)", type: .success)
+	Debug.shared.log(message: "Synced entitlements (\(merged.count) keys) for \(executableURL.lastPathComponent)", type: .success)
+}
+
+private func rewriteApplicationIdentifier(
+	original: String,
+	oldMainBundleId: String,
+	newMainBundleId: String,
+	targetBundleId: String,
+	isMainApp: Bool
+) -> String {
+	// First try direct bounded replacement of oldMainBundleId -> newMainBundleId (preserves TeamID prefix & extension suffix)
+	let replaced = replaceBoundedToken(in: original, oldToken: oldMainBundleId, newToken: newMainBundleId)
+	if replaced != original {
+		return replaced
+	}
+
+	// For nested PlugIns whose CFBundleIdentifier was rewritten to `targetBundleId` (even if original didn't share main prefix),
+	// preserve the leading TeamID prefix (e.g. "ABC1234567.") if present.
+	if !isMainApp, !targetBundleId.isEmpty {
+		if let dotIdx = original.firstIndex(of: ".") {
+			let prefix = String(original[..<dotIdx])
+			let suffix = String(original[original.index(after: dotIdx)...])
+			if suffix != targetBundleId {
+				return "\(prefix).\(targetBundleId)"
+			}
+		} else if original != targetBundleId {
+			return targetBundleId
+		}
+	}
+
+	return original
 }
